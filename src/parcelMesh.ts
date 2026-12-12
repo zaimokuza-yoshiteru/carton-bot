@@ -19,7 +19,7 @@ export function parcelMesh(ctx: CanvasRenderingContext2D, points: Point[], x:num
   ctx.lineWidth = .75
 
   function line(alpha:number, ...vertices:Point[]) {
-    ctx.globalAlpha = alpha*opacity
+    ctx.globalAlpha = Math.min(1,alpha*opacity)
     ctx.beginPath()
     ctx.moveTo(vertices[0][0]*r,vertices[0][1]*r)
     for(let i=1;i<vertices.length;i++) ctx.lineTo(vertices[i][0]*r,vertices[i][1]*r)
@@ -57,13 +57,10 @@ export function parcelMesh(ctx: CanvasRenderingContext2D, points: Point[], x:num
     ctx.lineTo(r,-2*r)
     ctx.clip()
     const cy=.32-.84*rise+.04*Math.sin(phase*4)
-    const head:Point[]=[]
-    for(let i=0;i<=16;i++) {
-      const angle=i*Math.PI/8
-      head.push([.70*Math.cos(angle),cy+.70*Math.sin(angle)])
-    }
-    line(.59*rise,...head)
-    for(const index of [0,8,10,12,14]) node(head[index],.72*rise)
+    ctx.globalAlpha=.59*rise*opacity
+    ctx.beginPath()
+    ctx.arc(0,cy*r,.70*r,0,Math.PI*2)
+    ctx.stroke()
     ctx.lineWidth=Math.max(1.5,r*.108)
     const blink = Math.min(1,Math.abs((phase*2 % 4)-2)*12)
     for(const ex of [-.19,.19]) {
