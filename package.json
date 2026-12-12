@@ -1,0 +1,37 @@
+{
+  "name": "carton-bot",
+  "version": "0.1.0",
+  "productName": "Carton Bot",
+  "private": true,
+  "main": "build/desktop/main.js",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build:web": "tsc -p tsconfig.json && vite build && node scripts/web-demo.mjs",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.desktop.json",
+    "build": "npm run check && vite build",
+    "start": "npm run build && electron .",
+    "desktop": "electron .",
+    "portable": "npm run build && node scripts/portable.mjs",
+    "pilot": "node local/server.mjs",
+    "package:pilot": "npm run build:web && npm test && node scripts/pilot.mjs",
+    "check:tools": "node local/check.mjs",
+    "test:ui": "node scripts/ui-smoke.mjs",
+    "test:load": "node scripts/load-test.mjs",
+    "test": "tsc -p tsconfig.desktop.json && node --test build/tests/*.test.js tests/monitor.test.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "42.11.18",
+    "playwright-core": "1.62.0",
+    "typescript": "5.9.3",
+    "vite": "^8.1.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

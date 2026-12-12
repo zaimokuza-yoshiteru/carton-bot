@@ -1,0 +1,39 @@
+# Build output and local dependencies
+node_modules/
+dist/
+build/
+release/
+coverage/
+*.tsbuildinfo
+*.zip
+*.exe
+
+# Local state, identities, logs and exported workspaces
+.local/
+.carton-bot/
+.env*
+.npmrc
+*.log
+*.jsonl
+*.sqlite*
+*.db
+*.token
+*.pem
+*.pfx
+*.key
+carton-groups*.json
+*.local.json
+integrations/*.json
+!integrations/registry.json
+!integrations/tool.example.json
+playwright-report/
+test-results/
+.auth/
+*.webm
+*.mp4
+
+# Editor and operating system
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,10 @@
+{
+  "id":"ci_build",
+  "name":"项目构建",
+  "role":"engineering",
+  "group":"持续集成/流水线",
+  "actions":[
+    ["start","启动构建",4],
+    ["verify","核验构建状态",5]
+  ]
+}

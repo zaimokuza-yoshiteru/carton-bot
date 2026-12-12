@@ -1,0 +1,50 @@
+.app:has(.network.ink) {
+  color-scheme:dark;
+  --ink:#f3f0e8;
+  --border:#39393d;
+  --muted:#aaa9a6;
+  --accent:#ecd4ae;
+  --pale:#3e3931;
+  --red:#ff9386;
+  --green:#94ceb0;
+  --panel-dark:#292a2d;
+  --surface:#222326;
+  --secondary:#bcbab6;
+  color:var(--ink);
+  background:var(--surface);
+  scrollbar-color:#555659 transparent;
+  & :is(header, aside, .feed, dialog) { background:var(--surface); color:var(--ink) }
+  & :is(.simulation,nav button,.pause,.filter,.square,.trace-body p,.trace-body small,small,p,time,code,.logs button,.track-heading,.track strong,.track code,.feed-nav button,.capability span,.recent,.detail > .row code,.tasklist small,.playback) { color:var(--secondary) }
+  & :is(button:not(:disabled):hover, .search, .buttons button:first-child, .confirmation, .pop, .crew-tabs button, h3 span, .feed-nav button span) {
+    background:var(--panel-dark);
+    border-color:var(--border);
+    color:var(--ink)
+  }
+  & :is(.primary, .demo-button[aria-pressed=true], .feed-nav button[aria-pressed=true] span) { color:#2e2519; background:#eed9b9 }
+  & :is(.primary,.demo-button[aria-pressed=true]):not(:disabled):hover { background:#fff0d9; color:#18171a }
+  & .demo-button { border-color:#4d4b47 }
+  & .simulation i { box-shadow:0 0 0 4px #2e3e32; background:#93c9a2 }
+  & :is(nav button.active, .feed-nav button[aria-pressed=true],.station-target:hover) { color:var(--ink) }
+  & .brand svg { filter:brightness(1.24) }
+  & .trace:not(:last-child)::before { background:#45464a }
+  & .tasklist button.chosen { border-color:var(--tone); background:color-mix(in srgb,var(--tone) 15%,var(--surface)) }
+  & :is(.trace .marker,.logs .log-source,.tree button[aria-pressed=true],.crew-tabs button[aria-pressed=true]) {
+    background:color-mix(in srgb,var(--tone,var(--role,#aaa)) 20%,var(--surface));
+    color:color-mix(in srgb,var(--tone,var(--role,#aaa)),white 39%)
+  }
+  & .crew-tabs button[aria-pressed=true] { border-color:var(--role,#ddd) }
+  & .spec small { color:color-mix(in srgb,var(--role),white 36%) }
+  & .badge { background:transparent; color:var(--secondary) }
+  & .badge.completed { color:#a1d0a5 }
+  & :is(.tasklist .badge.running,.trace.running strong) { color:color-mix(in srgb,var(--tone),white 38%) }
+  & :is(.trace.waiting strong,.badge.waiting) { color:#efbf79 }
+  & :is(.badge.blocked,.badge.failed) { color:var(--red) }
+  & .track.chosen { background:color-mix(in srgb,var(--tone) 14%,var(--surface)) }
+  & .track .here b { outline-color:var(--surface) }
+  & .track .here { background:linear-gradient(to right,var(--active) 50%,#47474b 50%) }
+  & .track .here:first-of-type, & .track .future, & .track .skip:not(:has(~ .here)) { background:#47474b }
+  & .track .here:last-of-type { background:var(--active) }
+  & .track .future b { background:#646469 }
+  & .badge:not(.running) i { background:currentColor }
+  & .command-core .focus-ring { outline:none }
+}

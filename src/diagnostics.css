@@ -1,0 +1,64 @@
+.monitor-state,.diagnostic button,.trace-id,.log-storage,.clear-prompt,.log-controls,.source-list>div { display:flex; align-items:center; gap:8px }
+.monitor-state { font-size:13px; color:var(--green); font-weight:550 }
+.monitor-state i { width:8px; height:8px; background:currentColor; border-radius:50%; box-shadow:0 0 0 4px color-mix(in srgb,currentColor 10%,transparent) }
+.monitor-state.offline,.source-list .bad,.log-table .error,.diagnostic [role=alert] { color:var(--red) }
+.right .settings-open { height:36px; width:34px; border:1px solid var(--border) }
+.diagnostic { --quiet-ink:var(--secondary,#726e64); --surface-log:var(--panel-dark,#f8f7f3); font-size:13px; padding-top:16px }
+.diagnostic h3 { margin:0 }
+.diagnostic p { margin:7px 0; color:var(--quiet-ink); overflow-wrap:anywhere }
+.diagnostic [role=alert] { padding:6px; margin:10px 0; font-size:13px; background:transparent }
+.diagnostic .refresh-log,.diagnostic .clear-log,.clear-prompt button,.idle-detail button { padding:7px 11px; font-size:13px; border:1px solid var(--border); white-space:nowrap }
+.diagnostic button svg { width:15px; height:15px }
+.diagnostic .clear-log,.clear-prompt button:last-child { color:var(--red) }
+.source-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(182px,1fr)); gap:8px; margin:14px 0; max-height:190px; overflow:auto }
+.source-list>div { background:var(--surface-log); border:1px solid var(--border); flex-wrap:wrap; padding:11px; border-radius:12px; gap:5px }
+.source-list strong { font-size:13px; overflow-wrap:anywhere }
+.source-list small { display:block; width:100%; color:var(--quiet-ink); font-size:12px }
+.source-list span { margin-left:auto; color:var(--green); font-size:12px }
+.log-storage { border-block:1px solid var(--border); padding:13px 0; justify-content:space-between; margin-top:14px }
+.log-storage strong { font-size:15px }
+.log-storage span { font-size:12px; margin-left:10px; color:var(--quiet-ink) }
+.log-storage p { font:12px/1.6 Consolas,monospace; margin:4px 0 0; user-select:text }
+.log-storage p button { display:inline-flex; margin-left:8px; vertical-align:middle }
+.clear-prompt { padding:10px; border-radius:10px; background:var(--surface-log); margin:10px 0 }
+.clear-prompt>svg { flex-shrink:0; color:var(--red); width:16px }
+.clear-prompt span { margin-right:auto }
+.log-controls { margin:14px 0 8px }
+.log-controls .search { flex:1; min-width:0; padding:7px 11px }
+.log-controls input { min-width:0 }
+.log-controls select { border:1px solid var(--border); border-radius:9px; padding:10px; background:var(--surface-log); color:var(--ink); font-size:13px }
+.log-stats { color:var(--quiet-ink); font-size:12px }
+.log-table { margin-top:9px; height:clamp(145px,28vh,310px); overflow:auto; user-select:text }
+.log-table>div { display:grid; grid-template-columns:64px 36px minmax(0,1fr) auto; padding:9px 2px; gap:8px; border-top:1px solid var(--border); font-size:12px }
+.log-table time,.log-table code { font-size:12px }
+.log-table strong,.log-table small { display:block; overflow-wrap:anywhere }
+.log-table small { font-size:12px; margin-top:2px; color:var(--quiet-ink) }
+.log-table .warn { color:#b87926 }
+.log-table .info { color:var(--green) }
+.trace-id { font:12px/1.4 Consolas,monospace; text-align:left; justify-content:flex-start; background:var(--pale); color:var(--accent); margin-top:8px; padding:6px 10px; overflow-wrap:anywhere }
+.idle-detail { padding:22px; font-size:14px }
+.idle-detail p,.readonly-note { color:var(--muted); margin:10px 0 15px }
+@media (min-width:741px) and (max-width:1220px) {
+  .right .simulation { display:none }
+  nav { gap:2px; margin-left:16px }
+  nav button { padding:0 9px }
+}
+@media(max-width:810px) {
+  .right button { font-size:12px }
+  .right .settings-open { width:30px }
+  nav button { padding:0 6px }
+}
+@media(max-width:600px) {
+  .log-table>div { grid-template-columns:56px 26px minmax(0,1fr); gap:5px }
+  .log-table code { grid-column:3 }
+  .log-table code:empty { display:none }
+  .source-list { max-height:138px }
+  .clear-prompt { flex-wrap:wrap }
+  .clear-prompt span { width:88% }
+  .right .primary { padding:0 5px }
+}
+@media(max-width:360px) {
+  .right .primary svg,.right .demo-button svg { display:none }
+  .right .demo-button { padding:0 5px }
+  .right .pause { width:29px }
+}

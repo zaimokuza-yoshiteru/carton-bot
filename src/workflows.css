@@ -1,0 +1,122 @@
+.network:not(.architecture) .drawing { top:36px; height:calc(100% - 69px) }
+.network:not(.architecture) .thread.idle:not(.primary-path) { opacity:.7 }
+.worker-tag text { font-size:17px; letter-spacing:.3px; text-anchor:middle }
+.worker-tag path { opacity:0 }
+.worker-tag.show-count text { font-size:14px; transform:translateX(-5px) }
+.worker-tag.show-count path { opacity:1 }
+.station:not(.busy) .worker-tag rect { stroke:none; fill:transparent; filter:none }
+.station:not(.busy) .worker-tag text { paint-order:stroke; stroke:var(--void); stroke-width:5px; stroke-linejoin:round }
+.station:not(.busy) .station-target:is(:hover,:focus-visible) .worker-tag rect { fill:var(--void) }
+.worker-tag text { fill:var(--controls) }
+.station:not(.busy) .station-target:focus-visible .worker-tag rect { stroke:var(--ink-map); stroke-width:1.5 }
+.busy .worker-tag rect { opacity:1; fill:currentColor }
+.busy .worker-tag text { fill:var(--void) }
+.station-target:is(:hover,:focus-visible) .worker-tag path { opacity:1 }
+.station:not(.chosen,.busy):not(:hover) .paper-toy { opacity:.82; filter:saturate(.58) }
+.station.leaf:not(.chosen,.busy) .tool-name { font-weight:500; fill:var(--controls) }
+.leaf .tool-label { fill:var(--panel); filter:none }
+.leaf .tool-name { font-size:17px }
+.leaf .job-tag text { font-size:14px }
+.leaf .activity-caption { font-size:15px }
+.leaf .chevron { opacity:.6 }
+.network .map-index { letter-spacing:.3px }
+.lab { margin-top:14px; gap:9px }
+.lab button { padding:12px }
+.lab button strong { font-size:14px }
+.lab button p { font-size:12px }
+.lab button > svg:first-child { width:27px; height:27px }
+dialog.wide:has(.desk) { width:min(850px,94vw) }
+.crew-tabs { display:grid; grid-template-columns:repeat(5,1fr); gap:6px }
+.crew-tabs button { min-width:0; padding:5px; gap:5px }
+.desk-nav { display:flex; gap:6px; grid-column:1/-1; margin-bottom:4px }
+.desk-nav button { flex:0 1 auto; padding:5px 12px; border:1px solid var(--border); background:transparent }
+.tree, .spec { max-height:43vh }
+.tree button { gap:5px }
+.spec .reserve-note { margin-top:15px; padding:10px; border:1px dashed var(--border); border-radius:8px; font-size:13px }
+.spec .start-flow { height:30px; font-size:12.5px; padding:0 10px }
+.spec .start-flow svg { width:14px; height:14px }
+.spec:has(.flow-steps) h4 { margin:12px 0 5px }
+.flow-steps { list-style:none; padding:0; margin:6px 0 10px }
+.flow-steps li { display:flex; align-items:center; gap:12px; padding:5px 6px; border-bottom:1px solid var(--border); font-size:13px }
+.flow-steps code { font:12px Consolas,monospace; color:var(--muted) }
+.flow-steps small { margin-left:auto; max-width:48% }
+.flow-steps .present { background:color-mix(in srgb,var(--role) 12%,transparent); font-weight:600 }
+dialog.wide:has(.matrix) { width:min(1430px,96vw); max-width:96vw }
+.modal:has(.matrix) { max-height:92dvh; padding:22px 26px }
+.matrix { margin-top:14px; --base:var(--surface,#fff); --sub:var(--secondary,#6e6a62) }
+.matrix-toolbar, .matrix-note, .matrix-note > span { display:flex; align-items:center; gap:8px }
+.matrix-toolbar, .matrix-note { justify-content:space-between }
+.matrix-filters { display:flex; flex-wrap:wrap; gap:5px; align-items:center }
+.matrix-filters button { padding:8px 12px; color:var(--sub); font-weight:500; line-height:1.4; font-size:13px }
+.matrix-filters span { font:600 12px Consolas,monospace }
+.matrix .matrix-filters [aria-pressed=true] { background:var(--ink); color:var(--base) }
+.matrix-toolbar .search { width:min(310px,35%); padding:8px 12px; font-size:13px }
+.matrix-body { margin:14px 0; padding:8px 4px 8px 0; overflow:auto; max-height:calc(92dvh - 204px); min-height:min(390px,38vh); border-block:1px solid var(--border) }
+.matrix-row { display:grid; grid-template-columns:121px repeat(var(--columns),minmax(92px,1fr)); width:100%; min-width:min-content; max-width:calc(125px + var(--columns)*165px); gap:7px; padding:5px 0; color:var(--ink) }
+.matrix-row .matrix-role { position:sticky; left:0; z-index:1; justify-content:flex-start; padding:0 4px; background:var(--base); font-size:13.5px; font-weight:600 }
+.matrix-role .crew-image { width:38px; height:38px }
+.matrix .cell { position:relative; gap:4px; border:1px solid color-mix(in srgb,var(--role) 58%,var(--base)); height:clamp(40px,5vh,51px); font-size:13px; padding:0 4px; font-weight:550; background:color-mix(in srgb,var(--role) 9%,var(--base)) }
+.cell span { overflow-wrap:anywhere }
+.cell svg, .matrix-note svg { width:15px; height:15px }
+.matrix .cell.planned { background:color-mix(in srgb,var(--sub) 3%,var(--base)); border-color:var(--border); color:var(--sub); font-weight:400 }
+.matrix .cell.occupied { border:2px solid var(--role) }
+.matrix .cell:hover, .matrix .matrix-role:hover { border-color:var(--role); background:color-mix(in srgb,var(--role) 16%,var(--base)) }
+.matrix b { display:grid; place-items:center; min-width:18px; padding:0 4px; height:18px; font:600 12px Consolas,monospace; border-radius:6px; background:var(--role,var(--sub)); color:white }
+.cell b { position:absolute; top:-7px; right:-3px; box-shadow:0 0 0 2px var(--base) }
+.matrix-note { color:var(--sub); font-size:12px }
+.matrix-note i { width:11px; height:11px; border-radius:3px; background:#42836720; border:1px solid #428367 }
+.matrix-note .planned { border-color:var(--border); background:var(--base) }
+@media (min-width:621px) and (max-width:1140px), (min-width:621px) and (max-height:780px) {
+  .worker-tag text, .leaf .tool-name { font-size:18px }
+  .leaf .job-tag text, .leaf .activity-caption { font-size:16px }
+  .leaf .chevron { display:none }
+}
+@media (max-width:1140px) {
+  .matrix-row { grid-template-columns:108px repeat(var(--columns),minmax(82px,1fr)); gap:5px }
+  .matrix .cell { font-size:12px }
+  .matrix-role .crew-image { width:31px; height:31px }
+}
+@media (max-width:840px) {
+  .matrix-toolbar { flex-direction:column-reverse; align-items:stretch }
+  .matrix-toolbar .search { width:100% }
+  .matrix-filters button { padding:6px 8px }
+  .crew-tabs button { flex-direction:column; font-size:12px }
+  .desk-nav button { flex-direction:row }
+}
+@media (max-width:740px) {
+  .matrix-row { display:flex; flex-wrap:wrap; width:100%; min-width:0; max-width:none; padding-top:8px }
+  .matrix-row .matrix-role { width:100%; font-size:14px; padding:0; margin-bottom:2px }
+  .matrix-body { padding-top:0; min-height:30vh; max-height:calc(92dvh - 252px) }
+  .matrix .cell { width:calc((100% - 10px)/3); min-height:36px; height:auto; padding:5px 2px }
+  .matrix-note { flex-wrap:wrap; gap:5px }
+  .matrix-note > span { gap:6px }
+  .matrix-filters { gap:3px }
+  .matrix-filters button { font-size:12px; gap:4px; padding:5px 4px }
+  .modal:has(.matrix) { padding:14px }
+  .crew-tabs button { gap:0; padding:3px 0; font-size:11px }
+  .desk-nav button { padding:5px 9px; gap:5px }
+  .tree { max-height:116px }
+  .spec { max-height:none }
+  .map-index::before { display:none }
+}
+@media (max-width:620px) {
+  .network:not(.architecture) .drawing { top:53px; height:calc(100% - 107px) }
+  .canvas { height:calc(171vw + 290px) }
+  .leaf .tool-name { font-size:17px }
+  .leaf .tool-label { stroke:none; fill:var(--void) }
+  .leaf .tool-icon { color:var(--controls) }
+  .station.busy .tool-label { stroke:currentColor }
+  .network:not(.architecture) .leaf .job-tag text { font-size:16px }
+}
+@media (max-width:480px) {
+  .switch svg { display:none }
+  .switch button { font-size:11.5px; padding:0 5px }
+  .network .picker > svg { display:none }
+  .network .picker { gap:0 }
+  .network .map-index { font-size:9.5px }
+  .mapbar,.mapfoot { left:8px; right:8px }
+}
+@media (max-width:370px) {
+  .switch button { font-size:11px; padding:0 3px }
+  .matrix .cell { width:calc((100% - 5px)/2) }
+}
