@@ -93,11 +93,40 @@ try {
   await page.goto(pathToFileURL(join(root,'dist','demo.html')).href)
   await page.locator('.drawing').waitFor()
   await page.locator('.sky-mode').click()
-  const box=await page.locator('.field-parcel').first().boundingBox()
-  await page.mouse.move(box.x+box.width/2,box.y+box.height/2)
-  await wait(820)
+  const field=page.locator('.paper-field')
+  const canvas=await field.boundingBox()
+  const box={x:canvas.width*.5,y:canvas.height*.145}
+  const density=()=>field.evaluate((el,point)=>{
+    const ratio=el.width/el.clientWidth
+    const pixels=el.getContext('2d').getImageData((point.x-34)*ratio,(point.y-44)*ratio,68*ratio,72*ratio).data
+    let marked=0, bright=0
+    for(let i=3;i<pixels.length;i+=4) {
+      if(pixels[i]>14) marked++
+      if(pixels[i]>180) bright++
+    }
+    return {density:4*marked/pixels.length,bright}
+  },box)
+  const rest=await density()
+  assert(rest.density>.015 && rest.density<.25,'Resting mesh must have visible lines and a transparent interior')
+  await page.mouse.move(canvas.x+box.x,canvas.y+box.y)
+  await wait(710)
+  const peek=await density()
+  assert(peek.bright>1 && peek.density<.32,'Peeking eyes must appear without a filled shape')
   await shot('pilot-mono')
-  assert.match(await page.locator('.peek .parcel-art').first().evaluate(el=>getComputedStyle(el).filter),/grayscale/)
+  if(process.env.CARTON_DETAIL) {
+    const capture=async name=>page.screenshot({path:join(root,'build',name+'.png'),
+      clip:{x:canvas.x+box.x-98,y:canvas.y+box.y-85,width:196,height:170}})
+    await capture('peek-ink')
+    await page.mouse.move(4,4)
+    await wait(400)
+    await capture('rest-ink')
+    await page.locator('.sky-mode').click()
+    await wait(350)
+    await capture('rest-light')
+    await page.mouse.move(canvas.x+box.x,canvas.y+box.y)
+    await wait(650)
+    await capture('peek-light')
+  }
   await press('设置')
   await page.locator('.log-table').waitFor()
   assert.match(await page.locator('.log-storage').textContent(),/浏览器/)
@@ -110,7 +139,7 @@ try {
     assert(diff<=0,'overflow width '+width+' by '+diff)
   }
   assert.deepEqual(errors,[])
-  console.log('Browser pilot, custom tools, trace, read-only, clear, reconnect, static preview and responsive checks passed')
+  console.log('Browser pilot, particle mesh, custom tools, trace, read-only, clear, reconnect, static preview and responsive checks passed')
 }finally{
   await browser.close()
   await service.close()

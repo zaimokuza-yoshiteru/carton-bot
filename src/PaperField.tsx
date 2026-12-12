@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react'
-
-import { Parcel } from './avatars/Parcel'
+import { parcelMesh } from './parcelMesh'
 
 const positions = [[.5,.145,56],[.054,.23,48],[.94,.22,43],[.06,.776,44],[.5,.856,48],[.943,.78,55]]
 
 type Props = {
   paused: boolean
   light: boolean
+  muted: boolean
   pointer: React.RefObject<[number, number] | null>
 }
 
@@ -22,9 +22,8 @@ function samples(count: number) {
   }))
 }
 
-export default function PaperField({ paused, light, pointer }: Props) {
+export default function PaperField({ paused, light, muted, pointer }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const toys = useRef<HTMLDivElement>(null)
   const time = useRef(0)
   useEffect(() => {
     const canvas = ref.current!
@@ -36,8 +35,8 @@ export default function PaperField({ paused, light, pointer }: Props) {
     let frame = 0
     let previous = 0
 
-    const boxes = [...toys.current!.querySelectorAll<HTMLElement>('.field-parcel')]
-    function draw() {
+    const boxes = positions.map(()=>({awake:false,open:0}))
+    function draw(dt=0) {
       const elapsed = time.current
       ctx.clearRect(0,0,width,height)
       const ink = light ? '#776b54' : '#e7dfce'
@@ -78,24 +77,29 @@ export default function PaperField({ paused, light, pointer }: Props) {
           ctx.fillRect(left,top,sample.size*1.5,.95)
         }
       }
+      const narrow = width<=620
       boxes.forEach((box,index)=>{
-        const [posX,posY] = positions[index]
+        if(narrow && index!==0 && index!==4) return
+        const [posX,posY,size] = positions[index]
         const phase = elapsed*.53 + index*4
-        const dx = Math.cos(phase)*4
-        const dy = Math.sin(phase)*5
-        const distance = pointer.current ? Math.hypot(width*posX+dx-pointer.current[0],height*posY+dy-pointer.current[1]) : Infinity
-        const awake = !paused && distance < (box.classList.contains('peek') ? 66 : 44)
-        box.classList.toggle('peek',awake)
-        if (!motion.matches) box.style.translate = dx.toFixed(1)+'px '+dy.toFixed(1)+'px'
+        const x = width*posX + Math.cos(phase)*4
+        const y = height*(narrow ? (index===0 ? .23 : .78) : posY) + Math.sin(phase)*5
+        const radius = Math.min(size*.35,width*(narrow ? .037 : .025))
+        const distance = pointer.current ? Math.hypot(x-pointer.current[0],y-pointer.current[1]) : Infinity
+        box.awake = !paused && distance < radius*(box.awake ? 2.7 : 1.9)
+        if(motion.matches || paused) box.open = Number(box.awake)
+        else box.open = Math.min(1,Math.max(0,box.open + dt*(box.awake?2.6:-3.7)))
+        parcelMesh(ctx,points,x,y,radius,phase,box.open,(light?1.14:1)*(muted ? .55 : 1))
       })
       ctx.globalAlpha = 1
     }
 
     function animate(now: number) {
       if (now - previous >= 32) {
-        time.current += Math.min(65, now-previous)/1000
+        const dt = Math.min(65, now-previous)/1000
+        time.current += dt
         previous = now
-        draw()
+        draw(dt)
       }
       frame = requestAnimationFrame(animate)
     }
@@ -114,7 +118,10 @@ export default function PaperField({ paused, light, pointer }: Props) {
       else draw()
     }
     function staticMove() {
-      if (motion.matches && !paused) draw()
+      if (motion.matches && !paused) {
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(()=>draw())
+      }
     }
     const panel = canvas.parentElement!
     panel.addEventListener('pointermove',staticMove)
@@ -132,12 +139,6 @@ export default function PaperField({ paused, light, pointer }: Props) {
       motion.removeEventListener('change', sync)
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [paused, light, pointer])
-  return <>
-    <canvas className="paper-field" ref={ref} aria-hidden="true"/>
-    <div className="field-parcels" aria-hidden="true" ref={toys}>
-      {positions.map(([left,top,size],index)=><div key={index} className="field-parcel"
-        style={{left:left*100+'%',top:top*100+'%',width:size}}><Parcel/></div>)}
-    </div>
-  </>
+  }, [paused, light, muted, pointer])
+  return <canvas className="paper-field" ref={ref} aria-hidden="true"/>
 }

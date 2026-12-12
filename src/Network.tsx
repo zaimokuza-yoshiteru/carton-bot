@@ -235,7 +235,7 @@ export default function Network({ task, tasks, paused, inspect, focus }: Props) 
       pointer.current = [event.clientX-bounds.left, event.clientY-bounds.top]
     }} onPointerLeave={() => {pointer.current=null; setHoverRole(undefined); look(aim)}}
     onKeyDown={event => { if(event.key==='Escape') { setPick(false); setExpanded('') } }}>
-    <PaperField paused={paused} light={light} pointer={pointer}/>
+    <PaperField paused={paused} muted={system} light={light} pointer={pointer}/>
     <div className="mapbar">
       <div className="switch">
         <button aria-pressed={!system} onClick={() => changeView(false)}><NetworkIcon/>工作网络</button>
