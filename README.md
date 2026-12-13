@@ -2,7 +2,7 @@
 
 Carton Bot 是一个用 TypeScript 编写的本机任务工作台。你可以在对话里发起巡检，沿着工作网络跟踪每一步，再用同一个 `traceId` 查看日志。默认提供只读指令，无需模型或 API 密钥。
 
-![对话首页、执行轨迹和可用能力](docs/pilot-chat.png)
+![模型对话首页、执行轨迹和可用能力](docs/chat-home.png)
 
 ## 第一次运行
 

@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium } from 'playwright-core'
+import { chromium, type Browser } from 'playwright-core'
 import { z } from 'zod'
 import { defineTool } from '../executor'
 import { root } from '../local/server'
@@ -15,8 +15,46 @@ async function serve(options: WorkspaceOptions = {}) {
   return startWorkspace({ home, config, port: 0, template: false, model: null, ...options })
 }
 
+// Render the README from the model-enabled welcome state, using only built-in tools.
+async function checkWelcome(browser: Browser) {
+  const service = await serve({
+    model: async () => assert.fail('Opening the home page must not call a model')
+  })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 776 }, deviceScaleFactor: 2 })
+  try {
+    await page.goto(service.launchUrl)
+    await page.getByText('模型对话', { exact: true }).waitFor({ timeout: 8000 })
+    assert.equal(new URL(page.url()).hash, '')
+    const logo = page.locator('header .brand-mark')
+    await logo.evaluate((img: HTMLImageElement) => img.decode())
+    const artwork = readFileSync(join(root, 'src/avatars/assistant.png'), 'base64')
+    assert.ok(
+      (await logo.getAttribute('src')) === 'data:image/png;base64,' + artwork,
+      'Unexpected brand image'
+    )
+    assert.equal(await page.locator('.chat-welcome > svg .grok-eyes rect').count(), 2)
+    assert.equal(await page.locator('.chat-welcome p').innerText(), '告诉我你的目标，执行过程可以随时追踪。')
+    assert.equal(await page.locator('.starters button').count(), 3)
+    const input = page.getByLabel('输入消息')
+    await input.focus()
+    assert.equal(await input.getAttribute('placeholder'), '输入你的目标，或选择可用能力…')
+    if (process.env.CARTON_CAPTURE_CHAT) {
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+      await page.screenshot({
+        path: join(root, 'docs/chat-home.png'),
+        animations: 'disabled',
+        caret: 'hide'
+      })
+    }
+  } finally {
+    await page.close()
+    await service.close()
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  await checkWelcome(browser)
   const desktop = { width: 1440, height: 900 }
   const page = await browser.newPage({ viewport: desktop })
   const errors: string[] = []
@@ -37,7 +75,6 @@ async function main() {
     assert.ok(await page.locator('.brand-mark').evaluate((el) => (el as HTMLImageElement).naturalWidth > 0))
     assert.equal(await page.locator('.chat-welcome .grok-eyes').count(), 1)
     assert.equal(await page.getByRole('button', { name: '深色模式' }).count(), 1)
-    await capture('docs/pilot-chat')
     await click('运行工作台巡检')
     await page
       .locator('.reply')

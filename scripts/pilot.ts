@@ -31,7 +31,7 @@ const files = [
   'docs/pilot-mono.png',
   'docs/pilot-settings.png',
   'docs/pilot-live.png',
-  'docs/pilot-chat.png',
+  'docs/chat-home.png',
   'build/scripts/load-test.js',
   'build/tests/monitor.test.js'
 ]
