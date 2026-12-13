@@ -2,7 +2,9 @@ import { monitoring, monitorBridge, note } from './monitor'
 import { createRuntime, initialState, last, type Bridge, type State } from './core/runtime'
 
 declare global {
-  interface Window { carton?: Bridge }
+  interface Window {
+    carton?: Bridge
+  }
 }
 
 export function read<T>(key: string, fallback: T): T {
@@ -22,7 +24,10 @@ export function save(key: string, value: unknown) {
   }
 }
 
-export const demoEntry = !window.carton && (location.pathname.endsWith('/demo.html') || new URLSearchParams(location.search).has('demo'))
+export const demoEntry =
+  !monitoring &&
+  !window.carton &&
+  (location.pathname.endsWith('/demo.html') || new URLSearchParams(location.search).has('demo'))
 let demoMode = demoEntry
 export function setDemoMode(enabled: boolean) {
   demoMode = enabled
@@ -31,16 +36,21 @@ export function setDemoMode(enabled: boolean) {
 function browserBridge(): Bridge {
   const listeners = new Set<(state: State) => void>()
   const saved = read<State | null>('simulation.v1', null)
-  let previous = saved?.version===1 ? saved : undefined
-  const runtime = createRuntime(saved?.version === 1 ? saved : initialState(Date.now()), state => {
+  let previous = saved?.version === 1 ? saved : undefined
+  const runtime = createRuntime(saved?.version === 1 ? saved : initialState(Date.now()), (state) => {
     for (const task of state.tasks) {
-      const event=last(task)
-      if (previous?.tasks.find(item=>item.id===task.id)?.events.at(-1)?.eventId===event.eventId) continue
-      if (event.status==='failed' || event.status==='blocked') {
-        note('SIM_'+event.status.toUpperCase()+'_'+event.op.replace('.','_').toUpperCase(),'error',task.id)
+      const event = last(task)
+      if (previous?.tasks.find((item) => item.id === task.id)?.events.at(-1)?.eventId === event.eventId)
+        continue
+      if (event.status === 'failed' || event.status === 'blocked') {
+        note(
+          'SIM_' + event.status.toUpperCase() + '_' + event.op.replace('.', '_').toUpperCase(),
+          'error',
+          task.id
+        )
       }
     }
-    previous=state
+    previous = state
     save('simulation.v1', state)
     for (const notify of listeners) notify(state)
   })
@@ -51,9 +61,13 @@ function browserBridge(): Bridge {
   return {
     snapshot: async () => runtime.snapshot(),
     send(command) {
-      const before=runtime.snapshot()
+      const before = runtime.snapshot()
       runtime.send(command)
-      note('SIM_'+command.type.toUpperCase(),before===runtime.snapshot()?'warn':'info','id' in command?command.id:undefined)
+      note(
+        'SIM_' + command.type.toUpperCase(),
+        before === runtime.snapshot() ? 'warn' : 'info',
+        'id' in command ? command.id : undefined
+      )
     },
     subscribe(callback) {
       listeners.add(callback)
@@ -62,4 +76,4 @@ function browserBridge(): Bridge {
   }
 }
 
-export const bridge = monitoring ? monitorBridge() : window.carton ?? browserBridge()
+export const bridge = monitoring ? monitorBridge() : (window.carton ?? browserBridge())

@@ -3,7 +3,7 @@ import type { Bridge, State } from '../src/core/runtime'
 
 const bridge: Bridge = {
   snapshot: () => ipcRenderer.invoke('snapshot'),
-  send: command => ipcRenderer.send('command', command),
+  send: (command) => ipcRenderer.send('command', command),
   subscribe(callback) {
     const listener = (_event: unknown, state: State) => callback(state)
     ipcRenderer.on('state', listener)

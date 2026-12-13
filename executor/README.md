@@ -1,0 +1,108 @@
+# Carton 执行器 SDK
+
+`@carton-bot/executor` 供 Node.js 24 及以上的受信宿主使用。每个宿主创建一个长期运行的 `Executor`，把工具和流程作为 TypeScript 模块传入。对话、定时任务和人工入口可共用同一实例。SDK 不依赖 React、Electron 或本机监控服务。
+
+## 从源码试用
+
+从 Carton Bot 源码根目录执行 `npm run package:sdk`，生成 `release/carton-bot-executor-0.1.0.tgz`。压缩包包含编译产物、类型声明、说明和包元数据，已设置 `private: true`。当前版本仅用于本地验证，尚未发布到 npm。
+
+使用方将压缩包放入自己项目的 `vendor/` 目录，执行以下命令并保留锁文件。SDK 和使用方声明同一版本的 Zod，以便共用输入 schema。
+
+```sh
+npm install --ignore-scripts --save-exact ./vendor/carton-bot-executor-0.1.0.tgz zod@4.6.6
+```
+
+## 注册第一个工具
+
+使用源码时从 `../executor` 引入。独立项目安装上一步生成的 SDK 压缩包和相同版本的 Zod 4 后，使用以下导入方式。这个示例只读取内存中的测试数据。
+
+```ts
+import { Executor, defineFlow, defineTool } from '@carton-bot/executor'
+import { z } from 'zod'
+
+const input = z.strictObject({ service: z.enum(['api', 'worker']) })
+const readStatus = defineTool({
+  name: 'read_status',
+  title: '检查服务',
+  description: '读取指定服务当前的运行状态，返回 ready 或 waiting。',
+  input,
+  level: 'read',
+  carton: {
+    tool: 'service_health',
+    label: '服务检查',
+    role: 'observe',
+    action: 'inspect',
+    stage: 1
+  },
+  handler({ service }) {
+    const fixtures = { api: 'ready', worker: 'waiting' }
+    return fixtures[service]
+  }
+})
+
+const check = defineFlow({
+  name: 'wait_ready',
+  title: '等待服务就绪',
+  description: '每 5 秒检查一次，最多等待 1 分钟。',
+  input,
+  steps: [
+    {
+      id: 'health',
+      tool: readStatus.name,
+      args: ({ service }) => ({ service }),
+      wait: { everyMs: 5_000, timeoutMs: 60_000, until: (value) => value === 'ready' }
+    }
+  ]
+})
+
+const plugin = { tools: [readStatus], flows: [check] }
+const executor = new Executor(plugin)
+async function example() {
+  try {
+    const result = await executor.invoke({ type: 'flow', name: 'wait_ready', args: { service: 'api' } })
+    console.log(result.status, result.code, result.traceId)
+  } finally {
+    executor.close()
+  }
+}
+void example()
+```
+
+在 Carton Bot 源码中接入时，保留上例的 `plugin`，由 `workspace/start.ts` 的 `startWorkspace({ plugin })` 统一创建执行器、连接本机监控和对话。启动后输入 `/wait_ready {"service":"api"}`。独立项目则自行提供 `report(step)`，并在接收端载入 `executor.registry()` 返回的 v1 清单。切勿把自动生成的同名工具再填入个人注册表。
+
+## 工具约定
+
+| 字段或方法                             | 规则                                                                                                                                                       |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`、`carton.tool`、`carton.action` | 使用固定小写 ID。工具和流程共享名称空间。同一个监控工具可有多项操作，每项操作 ID 唯一，工具标签、岗位和分组一致。                                          |
+| `input`                                | 同步 Zod 对象，输入和解析结果都应使用 JSON 数据。执行器严格校验顶层字段，嵌套对象也建议用 `z.strictObject`。必填项和说明会进入模型目录，禁止写入真实凭据。 |
+| `level`                                | 默认仅开放 `read`。宿主的 `levels` 是完整允许列表，`write`、`send` 和 `irreversible` 分别授权。任何步骤缺少权限时，整个流程从目录移除。                    |
+| `confirm(args, ctx)`                   | 非只读操作必填。只读查询并返回非空字符串数组，写清目标、版本与影响。批准后在资源锁内重新查询并核对。                                                       |
+| `credentials`                          | 只填凭据名。宿主实现 `credentials.get(name)`，按需从系统凭据库获取字符串。工具只从 `ctx.credentials` 取自己声明的值。                                      |
+| `resources`                            | 声明需要独占的资源名。共用同一 SQLite 文件的执行器才能跨进程互斥。资源占用返回 `RESOURCE_BUSY`，等待人确认或等待下一轮轮询时会释放。                       |
+| `handler`                              | 每次返回一段可供用户查看的简短文字。给网络请求传入 `ctx.signal` 并设置超时。写操作应在目标系统使用版本条件或幂等键。                                       |
+| `sensitive`                            | 标记为 `true` 后，返回值统一替换为固定提示，后续步骤同样只能读取提示。插件负责在合规渠道交付原文。                                                         |
+| `version`、`reconcile`                 | 修改工具或流程语义时更新版本号。写操作被中断时，`reconcile(args,ctx)` 只读核实目标，能够证明已完成则返回安全摘要，无法证明则返回 `undefined`。             |
+
+工具代码和凭据提供方拥有宿主进程权限，只加载经过审查的模块。执行器能过滤已知凭据的原值，无法识别编码后的凭据和其他业务隐私。预览、工具摘要和目录元数据本身必须适合展示。每步摘要与流程汇总都会截断超长文本，原始响应和文件由插件自行管理。多步流程按顺序使用 `args(input, results)` 产生参数，`results` 以步骤 ID 索引已脱敏的字符串。可用 `verify(value)` 阻止不符合预期的结果继续流转。
+
+## 审批与恢复
+
+1. 受信宿主提供 `actor`、`entry` 和会话标识 `sessionId`。已有任务可传入随机 `traceId` 和最后用过的 `startSeq`。模型只可提交目录中允许的调用，宿主用 `validate` 预检，`invoke` 再次校验。
+2. `invoke` 返回 `waiting` 时，将 `pending.details` 和过期时间展示给当前用户。只有用户点击按钮后，宿主才能调用 `decide(pending.id, 'approved' 或 'rejected', sessionId)`。后续步骤可能返回新的审批卡。自由文本不能代替按钮。
+3. 审批默认 10 分钟过期。确认号只能消费一次，绑定原会话、轨迹、工具、参数摘要和目标预览。目标变化会结束任务。演练可设 `dryRun: true`，它仅校验请求及首步参数，跳过凭据、审批和实际调用。
+4. 默认使用内存数据库。需恢复时配置受保护的本机 SQLite 文件路径 `database`，同时由宿主安全保存原始请求和调用身份。执行器仅存摘要。进程崩溃或主动关闭后，由受信宿主显式调用 `resume(traceId, originalRequest, originalOptions)`。对话页不自动恢复旧任务。
+5. 恢复时重放只读步骤。未完成的轮询沿用首次尝试的截止时间。已完成的等待步骤会重新读取一次，条件已不满足时以 `VERIFY_FAILED` 停止。未使用的确认号失效，需要重新审批。已记账的写尝试只运行 `reconcile`，无法核实则返回 `NEEDS_HUMAN`。已结束的任务拒绝恢复。新轨迹的业务去重由目标系统负责。
+
+## 排查一次调用
+
+在工作台打开对应的轨迹编号，查看固定状态码和时间。监控上报失败不会触发工具重试。持久化审计保留请求来源、操作、参数摘要、确认编号、结果码和耗时，默认保留 14 天，宿主可用 `retentionDays` 调整。启动和每小时会清理超过保留期且已无活跃宿主的轨迹。
+
+```sql
+SELECT seq, at, actor, entry, step, op, result_code, duration_ms, confirm_id
+FROM executor_audit
+WHERE trace_id = ?
+ORDER BY seq;
+```
+
+本机 SQLite 文件可由拥有写权限的用户修改。需要独立合规审计时，应由团队接入访问受控的审计存储。

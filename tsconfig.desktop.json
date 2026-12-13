@@ -1,12 +1,13 @@
 {
   "compilerOptions": {
-    "target": "ES2023",
+    "target": "ES2024",
     "module": "Node16",
     "strict": true,
     "rootDir": ".",
     "outDir": "build",
     "types": ["node"],
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "esModuleInterop": true
   },
-  "include": ["desktop", "src/core", "tests"]
+  "include": ["desktop", "src/core", "tests", "executor", "workspace", "local", "scripts", "integrations"]
 }

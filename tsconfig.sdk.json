@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.desktop.json",
+  "compilerOptions": {
+    "rootDir": "executor",
+    "outDir": "build/sdk",
+    "declaration": true,
+    "noEmitOnError": true
+  },
+  "include": ["executor/index.ts", "executor/definitions.ts", "executor/store.ts"]
+}

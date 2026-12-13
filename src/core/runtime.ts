@@ -2,8 +2,12 @@ import { catalog } from './catalog'
 import { plan, scenarios, repo, revision, type Launch, type Scenario, type Step } from './scenarios'
 
 export const labels = {
-  running: '运行中', waiting: '待确认', completed: '已完成',
-  failed: '需重试', blocked: '已拦截', rejected: '已拒绝'
+  running: '运行中',
+  waiting: '待确认',
+  completed: '已完成',
+  failed: '需重试',
+  blocked: '已拦截',
+  rejected: '已拒绝'
 }
 export type Status = keyof typeof labels
 export type Trace = {
@@ -28,11 +32,11 @@ export type Task = ReturnType<typeof plan> & {
   number: number
   events: Trace[]
 }
-export type State = { version: 1, paused: boolean, next: number, tasks: Task[] }
+export type State = { version: 1; paused: boolean; next: number; tasks: Task[] }
 export type Command =
-  | { type: 'launch', scenario: Launch }
+  | { type: 'launch'; scenario: Launch }
   | { type: 'pause' | 'resume' }
-  | { type: 'accept' | 'reject' | 'retry', id: string, eventId: string }
+  | { type: 'accept' | 'reject' | 'retry'; id: string; eventId: string }
 export type Bridge = {
   snapshot(): Promise<State>
   subscribe(callback: (state: State) => void): () => void
@@ -40,16 +44,43 @@ export type Bridge = {
 }
 
 export const last = (task: Task) => task.events[task.events.length - 1]
-export const active = (task: Task) => ['running', 'waiting'].includes(last(task).status) || (task.scenario!=='external' && last(task).status==='failed')
+export function taskLabel(task: Task) {
+  const event = last(task)
+  if (task.scenario === 'external') {
+    if (event.status === 'failed') return '执行失败'
+    if (event.status === 'waiting' && !event.summary.startsWith('CONFIRM_REQUIRED ·')) return '等待中'
+  }
+  return labels[event.status]
+}
+export const active = (task: Task) =>
+  ['running', 'waiting'].includes(last(task).status) ||
+  (task.scenario !== 'external' && last(task).status === 'failed')
 export const delay = 3200
 
-function record(task: Task, index: number, timestamp: number, status: Status, type: string, summary?: string, title?: string): Task {
+function record(
+  task: Task,
+  index: number,
+  timestamp: number,
+  status: Status,
+  type: string,
+  summary?: string,
+  title?: string
+): Task {
   const step = task.steps[index]
   const sequence = task.events.length + 1
   const event: Trace = {
-    version: 1, eventId: task.id + ':' + sequence, sequence, taskId: task.id,
-    timestamp, index, status, type, nodeId: catalog.get(step.op)!.connector.id,
-    op: step.op, summary: summary ?? step.summary, title: title ?? step.title
+    version: 1,
+    eventId: task.id + ':' + sequence,
+    sequence,
+    taskId: task.id,
+    timestamp,
+    index,
+    status,
+    type,
+    nodeId: catalog.get(step.op)!.connector.id,
+    op: step.op,
+    summary: summary ?? step.summary,
+    title: title ?? step.title
   }
   return { ...task, events: [...task.events, event] }
 }
@@ -64,7 +95,16 @@ function enter(task: Task, index: number, now: number) {
     }
   }
   if (step.op === 'bot.confirm') return record(task, index, now, 'waiting', 'approval.requested')
-  if (step.fault === 'conflict') return record(task, index, now, 'blocked', 'policy.denied', '提交已变更为 b34de56，原确认失效。未执行批准，请重新审阅。', '版本已变更')
+  if (step.fault === 'conflict')
+    return record(
+      task,
+      index,
+      now,
+      'blocked',
+      'policy.denied',
+      '提交已变更为 b34de56，原确认失效。未执行批准，请重新审阅。',
+      '版本已变更'
+    )
   return record(task, index, now, 'running', kind + '.started')
 }
 
@@ -80,7 +120,15 @@ function advance(task: Task, now: number) {
   if (current.status !== 'running' || now - current.timestamp < delay) return task
   const step: Step = task.steps[current.index]
   if (step.fault && step.fault !== 'conflict' && current.type !== 'step.retry') {
-    return record(task, current.index, now, 'failed', 'step.failed', failures[step.fault], step.title + '失败')
+    return record(
+      task,
+      current.index,
+      now,
+      'failed',
+      'step.failed',
+      failures[step.fault],
+      step.title + '失败'
+    )
   }
   if (current.index + 1 === task.steps.length) {
     return record(task, current.index, now, 'completed', 'task.completed', task.result, '任务已完成')
@@ -99,11 +147,12 @@ export function initialState(now: number): State {
     for (let index = 1; index <= progress; index++) task = advance(task, start + index * delay)
     return task
   }
-  return { version: 1, paused: false, next: 429, tasks: [
-    seed(428, 'pr', 4, 200),
-    seed(427, 'issue', 1, 1400),
-    seed(426, 'mail', 4, 125000)
-  ] }
+  return {
+    version: 1,
+    paused: false,
+    next: 429,
+    tasks: [seed(428, 'pr', 4, 200), seed(427, 'issue', 1, 1400), seed(426, 'mail', 4, 125000)]
+  }
 }
 
 export function update(state: State, command: Command | { type: 'tick' }, now: number): State {
@@ -112,23 +161,51 @@ export function update(state: State, command: Command | { type: 'tick' }, now: n
   }
   if (state.paused) return state
   if (command.type === 'launch') {
-    const batch: Scenario[] = command.scenario === 'parallel' ? ['pr', 'mail', 'issue'] :
-      command.scenario === 'workflows' ? ['deploy', 'logs', 'batch'] : [command.scenario]
-    if (batch.some(id => !Object.hasOwn(scenarios, id)) || state.tasks.filter(active).length + batch.length > 30) return state
+    const batch: Scenario[] =
+      command.scenario === 'parallel'
+        ? ['pr', 'mail', 'issue']
+        : command.scenario === 'workflows'
+          ? ['deploy', 'logs', 'batch']
+          : [command.scenario]
+    if (
+      batch.some((id) => !Object.hasOwn(scenarios, id)) ||
+      state.tasks.filter(active).length + batch.length > 30
+    )
+      return state
     const added = batch.map((scenario, index) => createTask(state.next + index, scenario, now))
     const tasks = [...added, ...state.tasks]
     let finished = 0
-    return { ...state, next: state.next + batch.length, tasks: tasks.filter(task => active(task) || ++finished <= 60) }
+    return {
+      ...state,
+      next: state.next + batch.length,
+      tasks: tasks.filter((task) => active(task) || ++finished <= 60)
+    }
   }
-  const tasks = state.tasks.map(task => {
+  const tasks = state.tasks.map((task) => {
     if (command.type === 'tick') return advance(task, now)
     const event = last(task)
     if (!('id' in command) || task.id !== command.id || event.eventId !== command.eventId) return task
     if (command.type === 'retry' && event.status === 'failed') {
-      return record(task, event.index, now, 'running', 'step.retry', '正在重试：' + task.steps[event.index].title)
+      return record(
+        task,
+        event.index,
+        now,
+        'running',
+        'step.retry',
+        '正在重试：' + task.steps[event.index].title
+      )
     }
     if (event.status !== 'waiting') return task
-    if (command.type === 'reject') return record(task, event.index, now, 'rejected', 'approval.rejected', '已拒绝，后续步骤已停止。', '用户拒绝')
+    if (command.type === 'reject')
+      return record(
+        task,
+        event.index,
+        now,
+        'rejected',
+        'approval.rejected',
+        '已拒绝，后续步骤已停止。',
+        '用户拒绝'
+      )
     if (command.type === 'accept') {
       const accepted = record(task, event.index, now, 'running', 'approval.granted', scope(task), '确认通过')
       return enter(accepted, event.index + 1, now)

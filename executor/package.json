@@ -1,0 +1,29 @@
+{
+  "name": "@carton-bot/executor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript tool and workflow executor for Carton Bot",
+  "type": "commonjs",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "definitions.js",
+    "definitions.d.ts",
+    "store.js",
+    "store.d.ts"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

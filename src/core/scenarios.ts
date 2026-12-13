@@ -5,9 +5,9 @@ export type Step = FlowStep & {
   fault?: 'conflict' | 'timeout' | 'offline' | 'delivery'
 }
 
-const workflowScenarios = Object.fromEntries(Object.entries(flows).map(([key, tool]) =>
-  [key, [tool.name, tool.description, tool.id]]
-)) as Record<keyof typeof flows, [string, string, string]>
+const workflowScenarios = Object.fromEntries(
+  Object.entries(flows).map(([key, tool]) => [key, [tool.name, tool.description, tool.id]])
+) as Record<keyof typeof flows, [string, string, string]>
 
 export const scenarios = {
   ...workflowScenarios,
@@ -43,18 +43,31 @@ export function plan(scenario: Scenario, number: number) {
     name = tool.name + ' · ' + number
     result = workflow.result
     confirmation = workflow.confirmation
-    if (!workflow.steps.some(step => step.op === tool.id+'.prepare')) throw Error('缺少流程入口：' + tool.id)
+    if (!workflow.steps.some((step) => step.op === tool.id + '.prepare'))
+      throw Error('缺少流程入口：' + tool.id)
     for (const step of workflow.steps) {
       const requiresGrant = catalog.get(step.op)?.capability.kind === 'approval'
-      if (requiresGrant && (!confirmation || steps.at(-1)?.op !== 'bot.confirm')) throw Error('缺少操作确认：' + step.op)
+      if (requiresGrant && (!confirmation || steps.at(-1)?.op !== 'bot.confirm'))
+        throw Error('缺少操作确认：' + step.op)
       add(step.op, step.stage, step.title, step.summary)
     }
-    if (steps.some((step, index) => step.op === 'bot.confirm' && catalog.get(steps[index+1]?.op)?.capability.kind !== 'approval')) {
+    if (
+      steps.some(
+        (step, index) =>
+          step.op === 'bot.confirm' && catalog.get(steps[index + 1]?.op)?.capability.kind !== 'approval'
+      )
+    ) {
       throw Error('确认必须绑定下一次操作：' + tool.id)
     }
   } else if (scenario === 'mail' || scenario === 'offline') {
     name = '汇总项目周报邮件'
-    add('outlook.inbox', 0, '接收新邮件', '收到「本周迭代进展」', scenario === 'offline' ? 'offline' : undefined)
+    add(
+      'outlook.inbox',
+      0,
+      '接收新邮件',
+      '收到「本周迭代进展」',
+      scenario === 'offline' ? 'offline' : undefined
+    )
     add('outlook.thread', 1, '读取邮件往来', '关联同主题的 4 封邮件')
     add('devin.summarize', 2, '生成邮件摘要', '提取里程碑与后续行动')
     add('bot.result', 6, '保存摘要', '只保存到本地，不发送邮件')
@@ -77,12 +90,30 @@ export function plan(scenario: Scenario, number: number) {
     name = '审批 PR ' + pr
     add('teams.mentions', 0, '收到 Teams 提及', '示例用户：@我 请看一下 PR ' + pr)
     add('teams.thread', 1, '构建上下文', '合并 10 秒内补充内容，关联 15 分钟内的 8 条消息')
-    add('devin.classify', 2, '识别审批请求', '识别为 PR 审批请求，不代表已通过代码审查', scenario === 'timeout' ? 'timeout' : undefined)
+    add(
+      'devin.classify',
+      2,
+      '识别审批请求',
+      '识别为 PR 审批请求，不代表已通过代码审查',
+      scenario === 'timeout' ? 'timeout' : undefined
+    )
     add('bitbucket.pr', 2, '读取 PR 变更', repo + ' · ' + pr + ' · ' + revision)
     add('bot.confirm', 3, '等待人工确认', '请确认是否模拟批准 ' + pr + ' 的当前提交')
-    add('bitbucket.approve', 4, '校验版本并批准', '核对确认范围及提交版本 ' + revision, scenario === 'changed' ? 'conflict' : undefined)
+    add(
+      'bitbucket.approve',
+      4,
+      '校验版本并批准',
+      '核对确认范围及提交版本 ' + revision,
+      scenario === 'changed' ? 'conflict' : undefined
+    )
     add('bitbucket.verify', 5, '核验审批状态', '回读 ' + pr + ' 的审批状态')
-    add('teams.reply', 6, '引用原消息回复', '已核验批准，准备回复 Approved。', scenario === 'reply' ? 'delivery' : undefined)
+    add(
+      'teams.reply',
+      6,
+      '引用原消息回复',
+      '已核验批准，准备回复 Approved。',
+      scenario === 'reply' ? 'delivery' : undefined
+    )
     result = pr + ' 已模拟批准并引用回复 Approved。'
   }
   return { name, result, steps, confirmation }

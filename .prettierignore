@@ -1,0 +1,9 @@
+build/
+dist/
+release/
+coverage/
+.local/
+*.local.md
+AGENTS.override.md
+package-lock.json
+integrations/registry.json

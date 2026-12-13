@@ -1,0 +1,52 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+export const root = join(__dirname, '../..')
+export const licenses = ['react', 'react-dom', 'scheduler', 'lucide-react']
+export const registry = 'integrations/registry.json'
+export const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+
+// Both packages distribute only reviewed files, never a private registry or a whole build tree.
+export function runtimeFiles() {
+  const sampleHash = 'c607ef987a6dc376a3db8f9314846d57c955eb5f9fe7b8d1260fa1caf2aaf7d0'
+  const sample = readFileSync(join(root, registry), 'utf8').replaceAll('\r', '')
+  if (sha256(sample) !== sampleHash)
+    throw Error('默认注册表已修改。请检查是否有自定义配置，并恢复公开样例后打包。')
+  const modules = [
+    'local/check',
+    'local/registry',
+    'local/journal',
+    'local/monitor',
+    'local/server',
+    'executor/index',
+    'executor/definitions',
+    'executor/store',
+    'workspace/start',
+    'workspace/assistant',
+    'workspace/planner',
+    'workspace/tools',
+    'workspace/team',
+    'workspace/contracts',
+    'src/core/catalog',
+    'src/core/health',
+    'src/core/playback',
+    'src/core/runtime',
+    'src/core/scenarios',
+    'src/core/traffic',
+    'src/core/workflows'
+  ]
+  // zod 4 ships both ESM and CJS. Only include the CJS implementation used by the runtime.
+  const zod = ['LICENSE', 'package.json', 'index.cjs']
+  for (const directory of ['v4/classic', 'v4/core', 'v4/locales']) {
+    for (const file of readdirSync(join(root, 'node_modules/zod', directory))) {
+      if (file.endsWith('.cjs')) zod.push(directory + '/' + file)
+    }
+  }
+  return [
+    registry,
+    'dist/index.html',
+    ...modules.map((path) => 'build/' + path + '.js'),
+    ...zod.map((path) => 'node_modules/zod/' + path)
+  ]
+}

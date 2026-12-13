@@ -1,71 +1,107 @@
 # 注册工具与接入采集器
 
-只读服务接收外部程序发来的进度，在页面中展示任务轨迹。第一次使用请按 [README](../README.md) 准备网页，启动本机服务并运行联调样例。
+已有程序只需要展示任务进度时，注册来源和操作，向本机服务上报事件即可。要让对话调用工具或流程，还需在宿主中用 `defineTool` 或 `defineFlow` 实现能力，通过 `startWorkspace({ plugin })` 接入并授权。参见[执行器 SDK](../executor/README.md)。
 
-## 最小接入流程
+以下命令在项目根目录或试运行包解压目录执行，使用 Node.js 24 或更高版本。源码版先按 [README](../README.md) 安装依赖并运行 `npm run build:web`。试运行包已包含编译产物。
 
-1. 用采集器的 `source` 标识上报一次 `poll`，包括新增数量和本轮耗时。
-2. 识别到新的任务时生成随机 `traceId`。按发生顺序发送 `step`，每一步使用更大的 `seq`。
-3. 如果执行中产生了告警，可发送带相同 `traceId` 的 `log`。在最后一个步骤发送终态。
-4. 在工作台点开对应任务，检查执行轨迹、日志编号和状态。若只有心跳，请在设置页查看采集统计。
+## 先用样例验证链路
+
+1. 在终端运行 `node build/workspace/start.js --template`，浏览器打开 `http://127.0.0.1:4397/`。联调只需监控页面，无需使用专属对话链接。
+2. 在另一个终端运行 `node build/integrations/smoke.js`。脚本只发送样例事件，不会登录或操作 Teams、Kibana、Outlook。
+3. 在「设置 → 诊断日志」搜索脚本输出的 `traceId`。同一任务应有采集、查询和结束三个步骤，以及一条查询耗时警告。
+4. 结束联调后按 Ctrl+C 停服。接入自己的来源时，默认运行 `node build/workspace/start.js`。若只需要监控，可改用 `node build/local/server.js`。两者默认使用同一个端口，任选其一。
 
 ![使用样例数据的本机监控](pilot-live.png)
 
-## 注册一个工具
+## 选择注册表
 
-[默认注册表](../integrations/registry.json)将来源和工具分开。参考 [Teams MCP](https://github.com/pipelinedave/teams-mcp) 和 [Outlook Web MCP](https://github.com/astewartau/outlook-web-mcp) 的操作划分，分别提供 19 和 21 个示例操作名。其余示例包括 Devin CLI、Bitbucket、Kibana、OpenShift、Batch。没有安装两个仓库的插件，也没有引入它们的登录方式。名字和阶段可以按实际实现调整。
+「设置 → 接入状态」显示示例模板开关和实际加载的注册来源。服务启动时依次合并以下内容。
 
-**工具管理里的分组配置负责展示。要接收新操作，还需在注册表声明它。** 下面用项目构建为例。
+| 来源                   | 启用方式                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 公开样例 `template`    | 默认关闭。工作台和桌面端支持 `--template`。工作台、只读监控和检查器均识别环境变量 `CARTON_TEMPLATE`，值为 `1` 开启，`0` 关闭 |
+| 个人注册表             | 优先采用 `CARTON_REGISTRY` 指定的文件。未指定时，若 `~/.carton-bot/registry.json` 存在则自动读取                             |
+| 工作台扩展 `extension` | 工作台根据对话入口和执行器定义生成。只读监控和检查器不加载这一层                                                             |
 
-1. 将 [tool.example.json](../integrations/tool.example.json) 的整个对象追加到 `registry.json` 的 `tools` 数组。也可以将现有对象替换成自己的工具。推荐保留已有 `id` 以沿用它的工具位。
-2. 在 `sources` 数组中为新的独立采集器或执行器添加来源。已有 `tool_runner` 可以复用。采集器声明如 `{"id":"build_feed","name":"构建采集器","intervalSeconds":5}`。这个间隔仅用于判断上报是否超时。调度仍在采集脚本里。
-3. 执行 `node local/check.mjs` 校验。重启服务，刷新页面，在「工具管理 → 已注册」搜索项目构建。工具详情中的 `ci_build.start` 是完整操作名。已注册只代表能识别其状态，上报情况见设置页。
-4. 要将个人注册表放在项目外，可先在启动终端设置 `$env:CARTON_REGISTRY = "$HOME\.carton-bot\custom.json"`。先把一份完整注册表复制到该位置。检查器和服务端会读取同一文件。
+未启用模板且没有个人文件时，只读监控的目录为空，工作台仍提供本机对话和巡检。请保留[公开样例](../integrations/registry.json)的原始内容，打包脚本会校验其哈希。个人文件只需声明新增来源和工具。若旧文件曾复制完整样例，关闭模板仍会加载这些副本。启用模板前请先备份并移除重复项。执行器生成的工具也无需重复登记。
 
-| 配置项 | 说明 |
-| --- | --- |
-| `id` | 工具和来源分别唯一。用小写字母开头，后续允许小写字母、数字、下划线、连字符，最多 48 位 |
-| `role` | 选择既有分组 ID，见下表。分组的显示名称和形象可改 |
-| `group` | 可选的工具包路径，例如 `持续集成/流水线` |
-| `actions` | 每项依次填写操作 ID、展示名、运行阶段编号。完整操作名由工具 ID 和操作 ID 以点号连接 |
-| 阶段 | 0 消息采集，1 上下文，2 智能分析，3 策略确认，4 工具执行，5 结果核验，6 反馈归档 |
+## 接入自己的构建脚本
 
-| 分组 | ID | 分组 | ID |
-| --- | --- | --- | --- |
-| 消息收发 | inbox | 智能分析 | insight |
-| 资料检索 | library | 研发协作 | engineering |
-| 日志监控 | observe | 容器平台 | platform |
-| 批量作业 | batch | 发布流程 | release |
-| 测试验证 | quality | 数据服务 | data |
+在用户主目录的 `.carton-bot` 文件夹创建 UTF-8 编码的 `registry.json`。已有文件时请分别追加到 `sources` 和 `tools`，保留原有条目。以下完整示例使用[构建工具模板](../integrations/tool.example.json)。
 
-第一版实时注册只接受这十个稳定岗位 ID。界面新建的分组可用于规划目录。分组外观存在当前浏览器，实时目录与模拟目录分开保存。变更注册表前建议从分组配置导出备份。旧配置与新注册表冲突时工作台会回退到新默认目录并记录 `REGISTRY_RESET`。
-
-## 在已有采集器上报
-
-可以直接复用[上报客户端](../integrations/client.mjs)和[采集器与工具包装模板](../integrations/collector.example.mjs)。下面示例文件放在项目根目录，保存为 `example.mjs`，再运行 `node example.mjs`。需要先添加上面的构建工具。
-
-```js
-import { randomUUID } from 'node:crypto'
-import { connectCollector, observeAction } from './integrations/collector.example.mjs'
-
-const reportIssue = code => console.warn(code)
-const poll = connectCollector('teams_feed',reportIssue)
-const step = observeAction('tool_runner',reportIssue)
-const traceId = randomUUID()
-await poll({count:1,durationMs:112})
-await step({traceId,seq:1,op:'teams.teams_get_activity',status:'running',code:'REQUEST_SEEN'})
-await step({traceId,seq:2,op:'ci_build.start',status:'running',code:'BUILD_STARTED'})
-await step({traceId,seq:3,op:'ci_build.verify',status:'completed',code:'CHECK_OK',durationMs:180})
+```json
+{
+  "v": 1,
+  "sources": [{ "id": "build_feed", "name": "构建采集器", "intervalSeconds": 5 }],
+  "tools": [
+    {
+      "id": "ci_build",
+      "name": "项目构建",
+      "role": "engineering",
+      "group": "持续集成/流水线",
+      "actions": [
+        ["start", "启动构建", 4],
+        ["verify", "核验构建状态", 5]
+      ]
+    }
+  ]
+}
 ```
 
-将 `poll` 放在已有采集循环的结束处。零条新增也上报一次计数。采集失败可传 `failureCode:'COLLECTOR_TIMEOUT'`。只在识别出新业务请求后创建随机 `traceId`，并沿用到所有后续步骤。真实签名和输入输出留在原系统。对同一个任务按顺序上报，避免并行分支各自从 1 开始编号。
+1. 运行 `node build/local/check.js` 校验当前个人文件及已启用的模板。若要检查两者的冲突，先在检查器所在终端设置 `CARTON_TEMPLATE=1`。指定路径时只检查该文件，例如 `node build/local/check.js integrations/registry.json`。
+2. 启动或重启服务，刷新页面，在「工具管理 → 已注册」搜索「项目构建」。如果同一来源 ID、工具 ID、同组工具名或同一工具中的操作 ID 重复，服务会拒绝启动。请按报错修正，避免覆盖已有配置。
+3. 在「设置 → 接入状态」核对来源。声明的轮询间隔用于判断超时，调度仍由你的采集器负责。
 
-每轮采集结束后再安排下一轮，避免同一浏览器会话重叠操作。遇到连续超时先降低频率并在原系统排查。上报失败只重试遥测，不重复实际动作。提供的客户端对传输错误用同一事件 ID 重试一次，每次超时 2.5 秒。若采集器要求严格的 2 秒周期，建议由独立、容量受限的发送队列调用此客户端，队列满时优先合并重复的成功轮询。包装模板会向调用方回调固定错误码，不含事件正文。
+| 配置项            | 说明                                                                                                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | 来源、工具、操作均以小写字母开头，后续允许小写字母、数字、下划线、连字符，最多 48 位。来源保留 `system`，工具保留 `bot`、`stage0` 至 `stage6` 和 `local_` 前缀 |
+| `intervalSeconds` | 来源可选的正整数轮询间隔，单位为秒。仅在定时发送 `poll` 时填写                                                                                                 |
+| `role`            | 从下表选择既有岗位 ID。界面可更改分组显示名称和形象                                                                                                            |
+| `group`           | 可选的工具包路径，例如 `持续集成/流水线`                                                                                                                       |
+| `actions`         | 每项依次填写操作 ID、展示名、运行阶段编号。完整操作名用点号连接工具 ID 和操作 ID，如 `ci_build.start`                                                          |
+| 阶段              | 0 消息采集，1 上下文，2 智能分析，3 策略确认，4 工具执行，5 结果核验，6 反馈归档                                                                               |
 
-## 接入验证
+| 分组     | ID      | 分组     | ID          |
+| -------- | ------- | -------- | ----------- |
+| 消息收发 | inbox   | 智能分析 | insight     |
+| 资料检索 | library | 研发协作 | engineering |
+| 日志监控 | observe | 容器平台 | platform    |
+| 批量作业 | batch   | 发布流程 | release     |
+| 测试验证 | quality | 数据服务 | data        |
 
-- 在首次试用时先使用 5 秒间隔。检查空轮询只更新设置页的计数，一条新增请求只创建一条轨迹。
-- 如果收到 `UNKNOWN_OPERATION`，确认工具 ID 和操作 ID 与当前服务的注册表一致。更改注册表后重启服务。
-- 使用样例数据演练超时、断开、重复事件与乱序步骤。确保监控不可用时不会重复执行实际操作。
+## 验证上报
 
-[事件与日志规范](events.md) · [容量和运行边界](limits.md)
+把下面代码保存到根目录的 `example.cts`，在服务运行时用另一个终端执行 `node example.cts`。示例使用[上报客户端](../integrations/client.ts)和[采集器包装模板](../integrations/collector.example.ts)的编译产物，只上报进度。成功时在「任务历史」搜索打印出的 `traceId`，可看到启动和核验两个步骤。
+
+```ts
+const { randomUUID } = require('node:crypto')
+const { connectCollector, observeAction } = require('./build/integrations/collector.example.js')
+
+async function example() {
+  const reportIssue = (code: string) => console.warn(code)
+  const poll = connectCollector('build_feed', reportIssue)
+  const step = observeAction('build_feed', reportIssue)
+  const traceId = randomUUID()
+  console.log(traceId)
+  await poll({ count: 1, durationMs: 112 })
+  await step({ traceId, seq: 1, op: 'ci_build.start', status: 'running', code: 'BUILD_STARTED' })
+  await step({
+    traceId,
+    seq: 2,
+    op: 'ci_build.verify',
+    status: 'completed',
+    code: 'CHECK_OK',
+    durationMs: 180
+  })
+}
+
+example().catch(console.error)
+```
+
+这段代码只运行一轮。约 15 秒后「构建采集器」会显示「已超时」，已完成的任务仍可查看。
+
+- 实际接入时每轮采集结束后发送一次 `poll`，没有新增也发送零计数。采集失败可传 `failureCode: 'COLLECTOR_TIMEOUT'`。每轮结束再安排下一轮，避免争用同一个浏览器会话。
+- 识别到新请求时生成随机 `traceId`。所有来源按发生顺序发送 `step`，沿用同一 `traceId` 和严格递增的 `seq`。警告可单独发送 `log`。业务正文、参数和凭据留在原系统。
+- 客户端默认读取 `~/.carton-bot/ingest.token` 并连接本机 4397 端口。传输错误时使用相同事件 ID 重试一次，每次超时 2.5 秒。上报失败只重试事件，避免重复执行业务操作。高频接入可使用有容量上限的独立发送队列，队列满时优先合并重复的正常心跳。
+
+[事件与日志规范](events.md) · [容量和运行边界](limits.md) · [桌面托管](desktop-agents.md)

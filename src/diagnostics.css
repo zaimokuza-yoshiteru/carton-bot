@@ -1,64 +1,376 @@
-.monitor-state,.diagnostic button,.trace-id,.log-storage,.clear-prompt,.log-controls,.source-list>div { display:flex; align-items:center; gap:8px }
-.monitor-state { font-size:13px; color:var(--green); font-weight:550 }
-.monitor-state i { width:8px; height:8px; background:currentColor; border-radius:50%; box-shadow:0 0 0 4px color-mix(in srgb,currentColor 10%,transparent) }
-.monitor-state.offline,.source-list .bad,.log-table .error,.diagnostic [role=alert] { color:var(--red) }
-.right .settings-open { height:36px; width:34px; border:1px solid var(--border) }
-.diagnostic { --quiet-ink:var(--secondary,#726e64); --surface-log:var(--panel-dark,#f8f7f3); font-size:13px; padding-top:16px }
-.diagnostic h3 { margin:0 }
-.diagnostic p { margin:7px 0; color:var(--quiet-ink); overflow-wrap:anywhere }
-.diagnostic [role=alert] { padding:6px; margin:10px 0; font-size:13px; background:transparent }
-.diagnostic .refresh-log,.diagnostic .clear-log,.clear-prompt button,.idle-detail button { padding:7px 11px; font-size:13px; border:1px solid var(--border); white-space:nowrap }
-.diagnostic button svg { width:15px; height:15px }
-.diagnostic .clear-log,.clear-prompt button:last-child { color:var(--red) }
-.source-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(182px,1fr)); gap:8px; margin:14px 0; max-height:190px; overflow:auto }
-.source-list>div { background:var(--surface-log); border:1px solid var(--border); flex-wrap:wrap; padding:11px; border-radius:12px; gap:5px }
-.source-list strong { font-size:13px; overflow-wrap:anywhere }
-.source-list small { display:block; width:100%; color:var(--quiet-ink); font-size:12px }
-.source-list span { margin-left:auto; color:var(--green); font-size:12px }
-.log-storage { border-block:1px solid var(--border); padding:13px 0; justify-content:space-between; margin-top:14px }
-.log-storage strong { font-size:15px }
-.log-storage span { font-size:12px; margin-left:10px; color:var(--quiet-ink) }
-.log-storage p { font:12px/1.6 Consolas,monospace; margin:4px 0 0; user-select:text }
-.log-storage p button { display:inline-flex; margin-left:8px; vertical-align:middle }
-.clear-prompt { padding:10px; border-radius:10px; background:var(--surface-log); margin:10px 0 }
-.clear-prompt>svg { flex-shrink:0; color:var(--red); width:16px }
-.clear-prompt span { margin-right:auto }
-.log-controls { margin:14px 0 8px }
-.log-controls .search { flex:1; min-width:0; padding:7px 11px }
-.log-controls input { min-width:0 }
-.log-controls select { border:1px solid var(--border); border-radius:9px; padding:10px; background:var(--surface-log); color:var(--ink); font-size:13px }
-.log-stats { color:var(--quiet-ink); font-size:12px }
-.log-table { margin-top:9px; height:clamp(145px,28vh,310px); overflow:auto; user-select:text }
-.log-table>div { display:grid; grid-template-columns:64px 36px minmax(0,1fr) auto; padding:9px 2px; gap:8px; border-top:1px solid var(--border); font-size:12px }
-.log-table time,.log-table code { font-size:12px }
-.log-table strong,.log-table small { display:block; overflow-wrap:anywhere }
-.log-table small { font-size:12px; margin-top:2px; color:var(--quiet-ink) }
-.log-table .warn { color:#b87926 }
-.log-table .info { color:var(--green) }
-.trace-id { font:12px/1.4 Consolas,monospace; text-align:left; justify-content:flex-start; background:var(--pale); color:var(--accent); margin-top:8px; padding:6px 10px; overflow-wrap:anywhere }
-.idle-detail { padding:22px; font-size:14px }
-.idle-detail p,.readonly-note { color:var(--muted); margin:10px 0 15px }
-@media (min-width:741px) and (max-width:1220px) {
-  .right .simulation { display:none }
-  nav { gap:2px; margin-left:16px }
-  nav button { padding:0 9px }
+.monitor-state,
+.diagnostic button,
+.trace-id,
+.log-storage,
+.clear-prompt,
+.log-controls,
+.source-list > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-@media(max-width:810px) {
-  .right button { font-size:12px }
-  .right .settings-open { width:30px }
-  nav button { padding:0 6px }
+.monitor-state {
+  font-size: 13px;
+  color: var(--green);
+  font-weight: 550;
 }
-@media(max-width:600px) {
-  .log-table>div { grid-template-columns:56px 26px minmax(0,1fr); gap:5px }
-  .log-table code { grid-column:3 }
-  .log-table code:empty { display:none }
-  .source-list { max-height:138px }
-  .clear-prompt { flex-wrap:wrap }
-  .clear-prompt span { width:88% }
-  .right .primary { padding:0 5px }
+.monitor-state i {
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 10%, transparent);
 }
-@media(max-width:360px) {
-  .right .primary svg,.right .demo-button svg { display:none }
-  .right .demo-button { padding:0 5px }
-  .right .pause { width:29px }
+.monitor-state.offline,
+.source-list .bad,
+.log-table .error,
+.diagnostic [role='alert'] {
+  color: var(--red);
+}
+dialog.wide:has(.diagnostic) {
+  width: min(820px, 94vw);
+  overflow: hidden;
+}
+.modal:has(.diagnostic) {
+  display: flex;
+  flex-direction: column;
+  height: min(760px, 86dvh);
+  overflow: hidden;
+  padding-bottom: 16px;
+}
+.diagnostic {
+  --quiet-ink: var(--secondary, #6b685f);
+  --surface-log: var(--panel-dark, #f8f7f3);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  font-size: 13px;
+  padding-top: 12px;
+}
+.diagnostic-toolbar {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.diagnostic-views {
+  display: flex;
+  gap: 4px;
+}
+.diagnostic-views button {
+  color: var(--quiet-ink);
+  padding: 7px 12px;
+  white-space: nowrap;
+}
+.diagnostic-views button[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--pale);
+}
+.diagnostic-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--quiet-ink) 55%, transparent) transparent;
+  scroll-padding-top: 100px;
+}
+.diagnostic-body:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 1px;
+}
+.diagnostic p {
+  margin: 7px 0;
+  color: var(--quiet-ink);
+  overflow-wrap: anywhere;
+}
+.diagnostic [role='alert'] {
+  padding: 6px;
+  margin: 10px 0;
+  font-size: 13px;
+  background: transparent;
+}
+.diagnostic .refresh-log,
+.diagnostic .clear-log,
+.clear-prompt button,
+.idle-detail button {
+  padding: 7px 11px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.diagnostic button svg {
+  width: 15px;
+  height: 15px;
+}
+.diagnostic .clear-log,
+.clear-prompt button:last-child {
+  color: var(--red);
+}
+.source-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 218px), 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.source-list > div {
+  background: var(--surface-log);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+  padding: 11px;
+  border-radius: 12px;
+  gap: 5px;
+}
+.source-list strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.source-list small {
+  display: block;
+  width: 100%;
+  color: var(--quiet-ink);
+  font-size: 12px;
+}
+.source-list span {
+  margin-left: auto;
+  color: var(--green);
+  font-size: 12px;
+}
+.log-storage {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  justify-content: space-between;
+}
+.log-storage > div {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  column-gap: 12px;
+  flex-wrap: wrap;
+}
+.log-storage strong {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.log-storage p {
+  font:
+    12px/1.6 Consolas,
+    monospace;
+  margin: 0;
+  user-select: text;
+  min-width: 0;
+}
+.log-storage p button {
+  display: inline-flex;
+  padding: 5px;
+  margin-left: 3px;
+  vertical-align: middle;
+}
+.clear-prompt {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-log);
+  margin-top: 8px;
+}
+.clear-prompt > svg {
+  flex-shrink: 0;
+  color: var(--red);
+  width: 16px;
+}
+.clear-prompt span {
+  margin-right: auto;
+}
+.log-filters {
+  position: sticky;
+  top: 0;
+  padding: 14px 5px 8px;
+  background: var(--surface, #fff);
+  border-bottom: 1px solid var(--border);
+}
+.log-controls .search {
+  flex: 1;
+  min-width: 0;
+}
+.log-controls select {
+  flex: none;
+  min-width: 110px;
+}
+.log-stats {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+  min-height: 24px;
+  flex-wrap: wrap;
+  color: var(--quiet-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.log-stats button {
+  padding: 3px 6px;
+  gap: 3px;
+  color: var(--accent);
+  background: var(--pale);
+}
+.log-table {
+  user-select: text;
+  overflow-anchor: none;
+}
+.log-table > p {
+  text-align: center;
+  margin: 36px 0;
+}
+.log-table > div {
+  display: grid;
+  grid-template-columns: 62px 42px minmax(0, 1fr) auto;
+  align-items: start;
+  padding: 11px 5px;
+  gap: 10px;
+  font-size: 13px;
+}
+.log-table > div + div {
+  border-top: 1px solid var(--border);
+}
+.log-table > div:hover {
+  background: var(--surface-log);
+}
+.log-table time,
+.log-table code {
+  font-size: 12px;
+  color: var(--quiet-ink);
+  line-height: 20px;
+}
+.log-table > div > span {
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 5px;
+}
+.log-table strong,
+.log-table small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.log-table small {
+  font-size: 12px;
+  margin-top: 2px;
+  color: var(--quiet-ink);
+}
+.log-table .warn {
+  color: light-dark(#8e550f, #ffd18a);
+}
+.log-table .info {
+  color: light-dark(#286749, #94ceb0);
+}
+.trace-id {
+  font:
+    12px/1.4 Consolas,
+    monospace;
+  text-align: left;
+  justify-content: flex-start;
+  background: var(--pale);
+  color: var(--accent);
+  margin-top: 8px;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.idle-detail {
+  padding: 22px;
+  font-size: 14px;
+}
+.idle-detail p,
+.readonly-note {
+  color: var(--muted);
+  margin: 10px 0 15px;
+}
+@media (min-width: 741px) and (max-width: 1220px) {
+  .right .simulation {
+    display: none;
+  }
+  nav {
+    gap: 2px;
+    margin-left: 16px;
+  }
+  nav button {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 810px) {
+  .right button {
+    font-size: 12px;
+  }
+  nav button {
+    padding: 0 6px;
+  }
+}
+@media (max-width: 600px) {
+  .diagnostic-views button,
+  .diagnostic .refresh-log,
+  .diagnostic .clear-log {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .log-table > div {
+    grid-template-columns: 62px 40px minmax(0, 1fr);
+    gap: 5px;
+  }
+  .log-table > div > div {
+    grid-column: 1 / -1;
+  }
+  .log-table code {
+    grid-area: 1 / 3;
+    text-align: right;
+  }
+  .clear-prompt {
+    flex-wrap: wrap;
+  }
+  .clear-prompt span {
+    flex-basis: calc(100% - 24px);
+  }
+  .right .primary {
+    padding: 0 5px;
+  }
+}
+@media (max-width: 360px) {
+  .right .primary svg,
+  .right .demo-button svg {
+    display: none;
+  }
+  .right .demo-button {
+    padding: 0 5px;
+  }
+  .right .pause {
+    width: 29px;
+  }
+}
+
+@media (max-width: 460px) {
+  .log-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .diagnostic-body {
+    scroll-padding-top: 155px;
+  }
+  .log-storage p {
+    font-size: 11px;
+  }
+}
+/* Keep the close button accessible on short windows while the settings scroll together. */
+@media (max-height: 530px), (max-width: 460px) and (max-height: 660px) {
+  .diagnostic {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  .diagnostic-body {
+    display: block;
+    overflow: visible;
+  }
+  .log-filters {
+    position: static;
+  }
 }

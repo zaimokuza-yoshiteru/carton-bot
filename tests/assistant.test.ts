@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { test, type TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { z } from 'zod'
+import { defineTool } from '../executor'
+import type { Conversation } from '../workspace/contracts'
+import type { Model } from '../workspace/planner'
+import { startWorkspace, type WorkspaceOptions } from '../workspace/start'
+
+async function fixture(t: TestContext, options: Pick<WorkspaceOptions, 'plugin' | 'model'> = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'carton-assistant-'))
+  const config = join(home, 'registry.json')
+  writeFileSync(config, JSON.stringify({ v: 1, sources: [{ id: 'inbox', name: '本机收件箱' }], tools: [] }))
+  const app = await startWorkspace({ home, config, template: false, port: 0, model: null, ...options })
+  t.after(async () => {
+    await app.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  const token = new URLSearchParams(new URL(app.launchUrl).hash.slice(1)).get('access') ?? ''
+  assert(token)
+  const headers = { 'x-carton-client': 'dashboard' }
+
+  function client() {
+    const sessionId = randomUUID()
+    async function post(path: string, body: object) {
+      return fetch(app.url + '/api/assistant/' + path, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'content-type': 'application/json',
+          Origin: app.url,
+          Authorization: 'Bearer ' + token
+        },
+        body: JSON.stringify({ sessionId, ...body }),
+        signal: AbortSignal.timeout(5000)
+      })
+    }
+    async function send(path: string, body: object = {}): Promise<Conversation> {
+      const res = await post(path, body)
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+    return {
+      sessionId,
+      state: () => send('state'),
+      ask: (question: string) => send('ask', { question }),
+      decide: (id: string, decision: 'approved' | 'rejected') => send('decide', { id, decision }),
+      clear: () => send('clear'),
+      async denied(path: string, body: object, code: string, status = 409) {
+        const res = await post(path, body)
+        assert.equal(res.status, status)
+        assert.deepEqual(await res.json(), { code })
+      }
+    }
+  }
+
+  function trace(traceId: string, codes: string[]) {
+    const task = app.monitor.tasks.get(traceId)
+    assert(task)
+    assert.deepEqual(
+      task.events.map((event) => event.sequence),
+      codes.map((_, i) => i + 1)
+    )
+    assert.deepEqual(
+      task.steps.map((step) => step.summary),
+      codes
+    )
+    assert(task.events.every((event) => event.taskId === task.id))
+    return task
+  }
+  function audit() {
+    const db = new DatabaseSync(join(home, 'executor.sqlite'), { readOnly: true })
+    try {
+      return db.prepare('SELECT * FROM executor_audit ORDER BY seq').all()
+    } finally {
+      db.close()
+    }
+  }
+  async function checkPrivacy(...samples: string[]) {
+    const state = await fetch(app.url + '/api/state', { headers })
+    const diagnostics = await fetch(app.url + '/api/diagnostics', { headers })
+    assert.equal(state.status, 200)
+    assert.equal(diagnostics.status, 200)
+    app.monitor.journal.flush()
+    const logs = readFileSync(join(home, 'logs', 'events.0.jsonl'), 'utf8')
+    const data = JSON.stringify([await state.json(), await diagnostics.json(), audit()]) + logs
+    for (const sample of [...samples, token]) assert(!data.includes(JSON.stringify(sample).slice(1, -1)))
+  }
+  return { app, client, trace, audit, checkPrivacy }
+}
+
+const plugin = {
+  name: 'archive_item',
+  title: '归档条目',
+  description: '将一条测试记录移入归档区',
+  input: z.strictObject({ item: z.string().min(1) }),
+  carton: { tool: 'notes', label: '测试记录', role: 'library', action: 'archive', stage: 4 }
+} as const
+
+test('离线巡检将对话与两个只读步骤串到同一轨迹，监控和审计不保存对话正文', async (t) => {
+  const { app, client, trace, audit, checkPrivacy } = await fixture(t)
+  app.monitor.accept({
+    v: 1,
+    kind: 'log',
+    eventId: 'example',
+    source: 'inbox',
+    level: 'warn',
+    code: 'SOURCE_WARN'
+  })
+  const session = client()
+  const question = '请做一次巡检，备注 PRIVATE_OFFLINE_123'
+  const state = await session.ask(question)
+  assert.equal(state.model, false)
+  assert.equal(state.busy, false)
+  assert.equal(state.turns.length, 1)
+  const [turn] = state.turns
+  assert.equal(turn.action, 'workspace_check')
+  assert.equal(turn.status, 'completed')
+  assert.match(turn.text, /本机收件箱/)
+  assert.match(turn.text, /SOURCE_WARN/)
+  assert.equal(app.monitor.tasks.size, 1)
+  const task = trace(turn.traceId, [
+    'CHAT_ASK',
+    'CHAT_PLAN',
+    'TOOL_STARTED',
+    'STEP_COMPLETED',
+    'TOOL_STARTED',
+    'TOOL_COMPLETED'
+  ])
+  assert.deepEqual(
+    task.steps.map((step) => step.op),
+    [
+      'carton_chat.ask',
+      'carton_chat.plan',
+      'carton_health.sources',
+      'carton_health.sources',
+      'carton_logs.recent',
+      'carton_logs.recent'
+    ]
+  )
+  assert.equal(task.events.at(-1)?.status, 'completed')
+  const rows = audit()
+  assert.deepEqual(
+    rows.map((row) => row.seq),
+    [3, 4, 5, 6]
+  )
+  assert(rows.every((row) => row.trace_id === turn.traceId && row.actor === 'human' && row.entry === 'chat'))
+  await checkPrivacy('PRIVATE_OFFLINE_123', turn.text, session.sessionId)
+  assert.deepEqual((await session.clear()).turns, [])
+  assert.equal(app.monitor.tasks.size, 1)
+})
+
+test('模型输出格式错误或要求未授权能力时只允许修正一次，直达命令不会委托模型', async (t) => {
+  const requests: Parameters<Model>[0][] = []
+  let invoked = 0
+  const hidden = defineTool({
+    ...plugin,
+    level: 'write',
+    confirm: () => ['归档'],
+    handler: () => {
+      invoked++
+      return '已归档'
+    }
+  })
+  const { client, audit, trace } = await fixture(t, {
+    plugin: { tools: [hidden] },
+    model: async (input) => {
+      requests.push(input)
+      if (input.question === '修正格式')
+        return input.retry
+          ? { type: 'answer', text: '有效答复' }
+          : { type: 'answer', text: '格式错误', extra: 1 }
+      if (input.question === '越权调用') return { type: 'tool', name: hidden.name, args: { item: 'x' } }
+      return { type: 'tool', name: 'source_status', args: input.retry ? {} : { extra: 1 } }
+    }
+  })
+  const session = client()
+  const first = await session.ask('修正格式')
+  assert.equal(first.turns[0].text, '有效答复')
+  trace(first.turns[0].traceId, ['CHAT_ASK', 'CHAT_PLAN', 'AI_ANSWER'])
+  assert(!first.capabilities.some((cap) => cap.name === hidden.name))
+  const denied = (await session.ask('越权调用')).turns[1]
+  assert.equal(denied.code, 'AI_INVALID_OUTPUT')
+  assert.equal(denied.status, 'failed')
+  trace(denied.traceId, ['CHAT_ASK', 'CHAT_PLAN', 'AI_INVALID_OUTPUT'])
+  assert.equal((await session.ask('/archive_item {"item":"x"}')).turns[2].code, 'CAPABILITY_NOT_FOUND')
+  assert.equal((await session.ask('/source_status {"extra":1}')).turns[3].code, 'INVALID_ARGUMENTS')
+  assert.equal(invoked, 0)
+  assert.deepEqual(audit(), [])
+  const allowed = (await session.ask('修正参数')).turns[4]
+  assert.equal(allowed.action, 'source_status')
+  assert.equal(allowed.status, 'completed')
+  assert.deepEqual(
+    requests.map((input) => input.retry),
+    [false, true, false, true, false, true]
+  )
+  assert(requests.every((input) => input.catalog.every((cap) => cap.name !== hidden.name)))
+  assert.deepEqual(requests.at(-1)?.history, [{ question: '修正格式', reply: '有效答复' }])
+  assert.deepEqual(
+    audit().map((row) => row.actor),
+    ['ai', 'ai']
+  )
+})
+
+test('模型服务异常不传递原始错误，不重试网络错误，之后可继续使用本机指令', async (t) => {
+  let calls = 0
+  const { client, trace, checkPrivacy } = await fixture(t, {
+    model: async () => {
+      calls++
+      throw Error('PRIVATE_PROVIDER_MESSAGE')
+    }
+  })
+  const session = client()
+  const answer = await session.ask('PRIVATE_QUESTION')
+  assert.equal(answer.busy, false)
+  assert.equal(answer.turns[0].code, 'AI_UNAVAILABLE')
+  assert(!JSON.stringify(answer).includes('PRIVATE_PROVIDER_MESSAGE'))
+  trace(answer.turns[0].traceId, ['CHAT_ASK', 'CHAT_PLAN', 'AI_UNAVAILABLE'])
+  assert.equal((await session.ask('检查接入状态')).turns[1].status, 'completed')
+  assert.equal(calls, 1)
+  await checkPrivacy('PRIVATE_PROVIDER_MESSAGE', 'PRIVATE_QUESTION')
+})
+
+test('审批绑定发起会话和原始目标，拒绝替换参数、重复确认和文字批准', async (t) => {
+  const writes: string[] = []
+  const archive = defineTool({
+    ...plugin,
+    level: 'write',
+    confirm: ({ item }) => ['归档 ' + item],
+    handler: ({ item }) => {
+      writes.push(item)
+      return 'PRIVATE_RECEIPT'
+    }
+  })
+  const requests: Parameters<Model>[0][] = []
+  const { client, trace, audit, checkPrivacy } = await fixture(t, {
+    plugin: { levels: ['read', 'write'], tools: [archive] },
+    model: async (input) => {
+      requests.push(input)
+      return { type: 'tool', name: 'archive_item', args: { item: 'PRIVATE_ITEM' } }
+    }
+  })
+  const owner = client(),
+    other = client()
+  await owner.denied('ask', { question: '请求', traceId: 'forged', actor: 'human' }, 'INVALID_REQUEST', 400)
+  await owner.denied('state', { sessionId: 'forged' }, 'INVALID_REQUEST', 400)
+  const [waiting] = (await owner.ask('PRIVATE_PROMPT')).turns
+  assert.equal(waiting.status, 'waiting')
+  const pending = waiting.pending
+  assert(pending)
+  assert.deepEqual(pending.details, ['归档 PRIVATE_ITEM'])
+  const decision = { id: pending.id, decision: 'approved' }
+  assert.deepEqual((await other.state()).turns, [])
+  await other.denied('decide', decision, 'INVALID_CONFIRMATION')
+  await owner.denied('decide', { ...decision, args: { item: 'different' } }, 'INVALID_CONFIRMATION')
+  await owner.denied('ask', { question: '批准' }, 'CONFIRM_REQUIRED')
+  await owner.denied('clear', {}, 'CONFIRM_REQUIRED')
+  assert.deepEqual(writes, [])
+  const approved = (await owner.decide(pending.id, 'approved')).turns[0]
+  assert.equal(approved.traceId, waiting.traceId)
+  assert.equal(approved.pending, undefined)
+  assert.equal(approved.status, 'completed')
+  assert.equal(approved.text, 'PRIVATE_RECEIPT')
+  await owner.denied('decide', decision, 'INVALID_CONFIRMATION')
+  trace(approved.traceId, [
+    'CHAT_ASK',
+    'CHAT_PLAN',
+    'CONFIRM_REQUIRED',
+    'CONFIRMED',
+    'TOOL_STARTED',
+    'TOOL_COMPLETED'
+  ])
+  assert.deepEqual(
+    audit().map((row) => row.actor),
+    ['ai', 'human', 'ai', 'ai']
+  )
+  const retry = (await owner.ask('再归档')).turns[1]
+  assert(retry.pending)
+  assert.notEqual(retry.pending.id, pending.id)
+  const rejected = (await owner.decide(retry.pending.id, 'rejected')).turns[1]
+  assert.equal(rejected.status, 'rejected')
+  trace(rejected.traceId, ['CHAT_ASK', 'CHAT_PLAN', 'CONFIRM_REQUIRED', 'CONFIRM_REJECTED'])
+  assert.deepEqual(writes, ['PRIVATE_ITEM'])
+  assert.deepEqual(
+    requests.map((input) => input.history),
+    [[], []]
+  )
+  await checkPrivacy('PRIVATE_ITEM', 'PRIVATE_PROMPT', 'PRIVATE_RECEIPT', owner.sessionId)
+})
+
+test('长任务约 250 毫秒后返回忙状态，可查询进度且不会因轮询重复执行', async (t) => {
+  let resume!: () => void
+  const ready = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  let calls = 0
+  const slow = defineTool({
+    ...plugin,
+    name: 'slow_read',
+    level: 'read',
+    async handler() {
+      calls++
+      await ready
+      return 'PRIVATE_RESULT'
+    }
+  })
+  const { client, trace, checkPrivacy } = await fixture(t, { plugin: { tools: [slow] } })
+  const session = client()
+  const question = '/slow_read {"item":"PRIVATE_TARGET"}'
+  const start = performance.now()
+  const pending = await session.ask(question)
+  try {
+    assert(performance.now() - start >= 220)
+    assert.equal(pending.busy, true)
+    assert(pending.running)
+    assert.equal(pending.running.question, question)
+    assert.deepEqual(pending.turns, [])
+    assert.deepEqual(await session.state(), pending)
+    trace(pending.running.traceId, ['CHAT_ASK', 'CHAT_PLAN', 'TOOL_STARTED'])
+    await session.denied('ask', { question }, 'SESSION_BUSY')
+    await session.denied('clear', {}, 'SESSION_BUSY')
+    assert.equal((await client().ask('运行工作台巡检')).turns[0].status, 'completed')
+  } finally {
+    resume()
+  }
+  let done = await session.state()
+  for (let attempt = 0; done.busy && attempt < 20; attempt++) {
+    await sleep(10)
+    done = await session.state()
+  }
+  assert.equal(done.busy, false)
+  assert.equal(done.running, undefined)
+  assert.equal(done.turns.length, 1)
+  assert.equal(done.turns[0].traceId, pending.running.traceId)
+  assert.equal(done.turns[0].text, 'PRIVATE_RESULT')
+  assert.equal(calls, 1)
+  trace(done.turns[0].traceId, ['CHAT_ASK', 'CHAT_PLAN', 'TOOL_STARTED', 'TOOL_COMPLETED'])
+  await checkPrivacy('PRIVATE_TARGET', 'PRIVATE_RESULT')
+})
+
+test('关闭工作台会中断延迟返回的模型请求和工具调用', async (t) => {
+  const interrupted: string[] = []
+  function wait(name: string, signal: AbortSignal): Promise<string> {
+    return new Promise((_, reject) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          interrupted.push(name)
+          reject(signal.reason)
+        },
+        { once: true }
+      )
+    })
+  }
+  const tool = defineTool({
+    ...plugin,
+    name: 'slow_read',
+    level: 'read',
+    handler: (_, ctx) => wait('tool', ctx.signal)
+  })
+  const { app, client } = await fixture(t, {
+    model: (_, signal) => wait('model', signal),
+    plugin: { tools: [tool] }
+  })
+  const replies = await Promise.all([client().ask('等待模型'), client().ask('/slow_read {"item":"sample"}')])
+  assert(replies.every((reply) => reply.busy))
+  assert.deepEqual(interrupted, [])
+  await Promise.all([app.close(), app.close()])
+  assert.deepEqual(interrupted.sort(), ['model', 'tool'])
+})

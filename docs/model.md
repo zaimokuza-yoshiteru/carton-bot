@@ -1,0 +1,69 @@
+# 让对话选择工具
+
+先在对话中运行 `/source_status`，确认本机工具正常。然后用「最近有哪些采集来源没有响应？」测试自然语言。两次都可以从右侧进入轨迹，核对实际调用。
+
+## 什么时候会调用模型
+
+| 输入                                                          | 路径                                                                                                       |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 点击「运行工作台巡检」等三个快捷项，或输入 `/workspace_check` | 本机解析名称与参数，直接校验。格式错误的斜杠命令也留在本机                                                 |
+| 没有配置模型时自由输入                                        | 按关键词匹配巡检、异常和来源查询，无法识别时给出选项                                                       |
+| 已配置模型时自由输入                                          | 发送当前问题、允许的能力目录和最近最多四轮普通问答或澄清。工具结果、确认内容和直接命令不会自动进入这段历史 |
+
+能力目录包含工具描述与输入结构。连接前请确认这些内容和输入的问题可交给所选服务。更多细节见[数据边界](limits.md)。
+
+## 连接模型服务
+
+内置适配器使用非流式 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) 格式。将下面的示例地址和模型标识替换为服务实际支持的值。在启动工作台的同一终端设置变量。程序读取进程环境，不自动加载 `.env` 文件。
+
+**macOS 或 Linux**
+
+```sh
+export CARTON_AI_URL='https://model.example.invalid/v1/chat/completions'
+export CARTON_AI_MODEL='example-model'
+node build/workspace/start.js
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:CARTON_AI_URL = 'https://model.example.invalid/v1/chat/completions'
+$env:CARTON_AI_MODEL = 'example-model'
+node build/workspace/start.js
+```
+
+- 接口需要 Bearer 认证时，通过凭据管理工具向进程注入 `CARTON_AI_KEY`。不要把值写进源码、命令历史、模型地址或截图。
+- 使用完整端点地址。仅允许 HTTPS 和本机 HTTP，拒绝重定向以及带用户名、密码、查询参数或片段的地址。
+- 恢复本机模式时，清除以上三个变量再重启。也可以在自定义宿主中传入 `startWorkspace({ model: null })`。
+- 如需使用 Responses API 或其他响应格式，请向 `startWorkspace({ model })` 注入符合 `workspace/planner.ts` 中 `Model` 类型的适配器。适配器接受取消信号，返回下表中的对象。仅更换端点不能转换协议。
+
+## 输出约定
+
+内置适配器从 `choices[0].message.content` 读取一个 JSON 字符串。每轮返回一个对象，不带 Markdown 围栏。下面的例子分别表示四种可用结果。
+
+| 结果 | 示例                                                                                 |
+| ---- | ------------------------------------------------------------------------------------ |
+| 回答 | `{"type":"answer","text":"可以通过任务编号查看轨迹。"}`                              |
+| 澄清 | `{"type":"clarify","question":"要查看哪类信息？","options":["来源状态","最近异常"]}` |
+| 工具 | `{"type":"tool","name":"source_status","args":{}}`                                   |
+| 流程 | `{"type":"flow","name":"workspace_check","args":{}}`                                 |
+
+宿主校验对象结构、能力类型、名称和参数。通过校验后，由执行器按权限和确认策略处理。需要确认的操作必须由用户在原会话的确认卡上决定。模型在文本中声称成功并不代表操作已经完成，请核对执行轨迹。
+
+每次请求限时 20 秒，内置适配器最多读取 64 KiB 响应正文。超时或输出无效时最多再尝试一次。连续格式错误会得到 `AI_INVALID_OUTPUT`，连续超时会得到 `AI_TIMEOUT`。服务不可用时可先使用本机指令排查。
+
+## 更换模型或提示词之前
+
+[GPT-6.3 Astra 发布说明](https://openai.com/index/introducing-gpt-6-3-astra/) 可用于了解候选模型的能力。[官方使用指南](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra) 建议在相同输入上逐项比较变更。Carton Bot 没有预选模型，也没有随文档变更切换 API。
+
+先保留现有提示词和输出结构，每轮只修改一个变量。对相同的虚构样例记录意图类型、工具名、实际调用次数、结果码与耗时。可以从下面的检查开始。
+
+| 情形                                  | 预期行为                                                       |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `/source_status` 和无效的 `/bad.name` | 两者均不请求模型。前者运行一次，后者报参数错误                 |
+| 「请一起检查来源状态和最近异常」      | 期望选中 `workspace_check`，在同一条轨迹里顺序执行两次只读查询 |
+| 「检查一下它」且没有上下文            | 期望询问范围，不擅自调用写入工具                               |
+| 测试适配器连续返回目录外的工具        | 校验失败，实际工具调用次数为零                                 |
+| 模拟需要确认的操作，随后拒绝          | 只有确认卡能提交决定，写入次数为零                             |
+
+构建后运行 `node --test build/tests/planner.test.js build/tests/assistant.test.js` 验证路由、历史过滤和确认边界。自动化测试使用替身，真实模型的选择质量要对候选服务另行评估。

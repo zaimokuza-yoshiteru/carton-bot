@@ -1,4 +1,4 @@
-import { active, delay, last, update, type State, type Task } from './runtime'
+import { active, delay, last, update, taskLabel, type State, type Task } from './runtime'
 
 import { roleByNode, roles, type Connector } from './catalog'
 
@@ -12,19 +12,23 @@ export function signal(task: Task) {
 }
 
 export function workload(tasks: Task[]) {
-  const running = tasks.filter(task => last(task).status === 'running').length
+  const running = tasks.filter((task) => last(task).status === 'running').length
   const held = tasks.length - running
-  const needs = tasks.some(task => last(task).status === 'failed') ? '待处理' : '待确认'
-  if (running && held) return running+' 运行 · '+held+' '+needs
-  if (held) return held+' 项'+needs
-  return running > 1 ? running+' 项并行' : running ? '1 项运行中' : '空闲'
+  const needs = tasks.some((task) => last(task).status === 'failed')
+    ? '待处理'
+    : tasks.some((task) => taskLabel(task) === '等待中')
+      ? '等待中'
+      : '待确认'
+  if (running && held) return running + ' 运行 · ' + held + ' ' + needs
+  if (held) return held + ' 项' + needs
+  return running > 1 ? running + ' 项并行' : running ? '1 项运行中' : '空闲'
 }
 
 export function previewTools(tools: Connector[], groups: Map<string, Task[]>, selected: string) {
   if (tools.length <= 3) return tools
-  const score = (id: string) => id === selected ? 2 : groups.has(id) ? 1 : 0
+  const score = (id: string) => (id === selected ? 2 : groups.has(id) ? 1 : 0)
   const pinned = tools.toSorted((first, second) => score(second.id) - score(first.id)).slice(0, 2)
-  return tools.filter(tool => pinned.includes(tool))
+  return tools.filter((tool) => pinned.includes(tool))
 }
 
 export function pathFor(task: Task, system: boolean) {
@@ -36,13 +40,18 @@ export function pathFor(task: Task, system: boolean) {
   return path
 }
 
-export function traffic(tasks: Task[], selected: Task, system: boolean) {
+export function traffic(
+  tasks: Task[],
+  selected: ReadonlySet<string>,
+  system: boolean,
+  lingering?: ReadonlySet<string>
+) {
   const groups = new Map<string, Task[]>()
   for (const task of tasks) {
-    if (!active(task) && task.id !== selected.id) continue
+    if (!active(task) && !selected.has(task.id) && !lingering?.has(task.id)) continue
     const node = pathFor(task, system).at(-1) ?? 'bot'
     const group = groups.get(node) ?? []
-    if (task.id === selected.id) group.unshift(task)
+    if (selected.has(task.id)) group.unshift(task)
     else group.push(task)
     groups.set(node, group)
   }
@@ -66,12 +75,16 @@ export function demoFrames(start: number) {
         state = update(state, { type: 'accept', id: task.id, eventId: event.eventId }, now)
       }
     }
-    frames.push({ ...state, tasks: state.tasks.map(task => ({
-      ...task,
-      events: task.events.map(event => ({
-        ...event, timestamp: start + (event.timestamp - start) / delay * cadence
+    frames.push({
+      ...state,
+      tasks: state.tasks.map((task) => ({
+        ...task,
+        events: task.events.map((event) => ({
+          ...event,
+          timestamp: start + ((event.timestamp - start) / delay) * cadence
+        }))
       }))
-    })) })
+    })
   }
   return frames
 }

@@ -1,0 +1,115 @@
+.tasklist button:disabled {
+  opacity: 1;
+}
+.task-icon .picked {
+  position: absolute;
+  right: -2px;
+  bottom: 0;
+  z-index: 1;
+  width: 17px;
+  height: 17px;
+  padding: 2px;
+  stroke-width: 3;
+  border-radius: 50%;
+  color: var(--surface, white);
+  background: var(--accent);
+  border: 1px solid var(--surface, white);
+}
+:is(.track, .tasklist button, .logs button):focus-visible {
+  outline-offset: -2px;
+}
+.logs button[aria-pressed='true']:enabled {
+  box-shadow: inset 3px 0 color-mix(in srgb, var(--tone) 72%, var(--ink));
+  background: color-mix(in srgb, var(--tone) 9%, var(--surface, white));
+}
+.detail .clear-picks {
+  margin-left: 6px;
+}
+.clear-picks svg {
+  width: 14px;
+}
+.trace-placeholder {
+  margin: auto;
+  max-width: 232px;
+  text-align: center;
+  padding: 20px 0;
+  color: var(--secondary, #696459);
+}
+.trace-placeholder svg {
+  display: block;
+  margin: 0 auto 12px;
+  background: var(--pale);
+  border-radius: 14px;
+  width: 46px;
+  height: 46px;
+  padding: 11px;
+  stroke-width: 1.65;
+  color: var(--accent);
+}
+.trace-placeholder p {
+  margin-top: 5px;
+}
+.trace-body strong,
+.trace-body small {
+  overflow-wrap: anywhere;
+}
+.trace-body time,
+.marker {
+  flex: none;
+}
+.trace-groups {
+  min-height: 0;
+  margin: 12px -5px 0 -2px;
+  padding: 0 5px 0 2px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-top: 44px;
+}
+.trace-group {
+  padding: 0 0 8px;
+}
+.trace-group > .row {
+  gap: 2px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 3px;
+  background: color-mix(in srgb, var(--tone) 9%, var(--surface, white));
+  border-radius: 9px;
+}
+.trace-group .trace-id {
+  width: 100%;
+  margin: 6px 0 0;
+}
+.trace-group .trace-steps {
+  margin: 14px 4px 8px;
+}
+.trace-expand {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 3px;
+  gap: 5px;
+  text-align: left;
+  font-size: 13px;
+}
+.trace-expand code {
+  white-space: nowrap;
+  color: var(--ink);
+}
+.trace-expand strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.trace-expand[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.trace-expand .badge {
+  background: none;
+  padding: 0 3px;
+}
+@media (max-width: 740px) {
+  .trace-groups {
+    max-height: 55dvh;
+  }
+}

@@ -1,0 +1,189 @@
+/* Shared field surfaces. Search labels own the border and focus ring around their icon and input. */
+.app {
+  --field-bg: #fdfcf9;
+  --field-line: #d8d5cc;
+  --field-muted: #706d65;
+  --field-focus: #ac5a24;
+  --field-selected: #faebd9;
+}
+.app.ink {
+  --field-bg: #2a2b2e;
+  --field-line: #505156;
+  --field-muted: #b1b0ac;
+  --field-focus: #ffc18b;
+  --field-selected: #513927;
+}
+.app :is(input, select, textarea) {
+  accent-color: var(--field-focus);
+}
+.app
+  :where(
+    .search,
+    input:is(
+        :not([type]),
+        [type='text'],
+        [type='number'],
+        [type='search'],
+        [type='password'],
+        [type='email'],
+        [type='url']
+      ):not(.search input),
+    select,
+    textarea:not(.composer textarea)
+  ) {
+  min-width: 0;
+  min-height: 38px;
+  margin: 0;
+  padding: 7px 11px;
+  border: 1px solid var(--field-line);
+  border-radius: 9px;
+  background-color: var(--field-bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 1px 2px #36280908;
+  &:where(:hover:not(:disabled)) {
+    border-color: var(--field-muted);
+  }
+  &:focus-within {
+    border-color: var(--field-focus);
+    outline: 2px solid color-mix(in srgb, var(--field-focus) 24%, transparent);
+    outline-offset: 1px;
+  }
+  &:is(:user-invalid, [aria-invalid='true']) {
+    border-color: var(--red);
+  }
+  &:is(:disabled, :has(input:disabled)) {
+    background-color: var(--pale);
+    border-color: var(--border);
+    color: var(--field-muted);
+    cursor: not-allowed;
+  }
+}
+.app :where(input, textarea)::placeholder {
+  color: var(--field-muted);
+  opacity: 1;
+}
+.app .search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: text;
+}
+.search > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--field-muted);
+}
+.search:focus-within > svg {
+  color: var(--field-focus);
+}
+.app .search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  outline: none;
+  color: inherit;
+  cursor: inherit;
+}
+.app select {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  &:enabled {
+    cursor: pointer;
+  }
+}
+/* Keep the system picker on older engines and in Windows high contrast mode. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  @media (forced-colors: none) and (pointer: fine) {
+    select:not([multiple], [size]),
+    select:not([multiple], [size])::picker(select) {
+      appearance: base-select;
+    }
+    select:not([multiple], [size]) {
+      align-items: center;
+    }
+    select::picker-icon {
+      content: '';
+      flex: none;
+      width: 7px;
+      height: 7px;
+      margin: 0 3px 4px 8px;
+      border: solid var(--field-muted);
+      border-width: 0 1.5px 1.5px 0;
+      transform: rotate(45deg);
+    }
+    select:open::picker-icon {
+      transform: translateY(4px) rotate(225deg);
+      border-color: var(--field-focus);
+    }
+    select::picker(select) {
+      min-width: min(calc(100vw - 16px), max(138px, anchor-size(width)));
+      margin-block: 4px;
+      padding: 4px;
+      max-height: min(320px, 50dvh);
+      max-width: calc(100vw - 16px);
+      overflow: auto;
+      overscroll-behavior: contain;
+      border-radius: 11px;
+      border: 1px solid var(--field-line);
+      background: var(--field-bg);
+      color: var(--ink);
+      box-shadow: 0 8px 24px #25180424;
+    }
+    select:not([multiple], [size]) option {
+      cursor: pointer;
+      padding: 7px 10px;
+      border-radius: 6px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      &::checkmark {
+        color: var(--field-focus);
+      }
+      &:checked {
+        color: var(--ink);
+        background: var(--field-selected);
+        font-weight: 600;
+      }
+      &:hover:not(:disabled) {
+        background: var(--pale);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--field-focus);
+        outline-offset: -2px;
+      }
+      &:disabled {
+        color: var(--field-muted);
+        cursor: not-allowed;
+      }
+    }
+  }
+}
+.app input:is([type='checkbox'], [type='radio'], [type='range']) {
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--field-focus);
+    outline-offset: 2px;
+  }
+  &:disabled {
+    cursor: not-allowed;
+  }
+}
+@media (forced-colors: active) {
+  .app
+    :is(
+      .search:focus-within,
+      input:not(.search input):focus-visible,
+      select:focus-visible,
+      textarea:focus-visible
+    ) {
+    outline: 2px solid Highlight;
+  }
+}
