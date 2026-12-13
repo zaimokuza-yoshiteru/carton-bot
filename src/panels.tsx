@@ -7,6 +7,7 @@ import { exampleText } from './core/examples'
 import { scenarios, type Launch } from './core/scenarios'
 import { labels, last, taskLabel, type Task, type Status, type Trace } from './core/runtime'
 import { Icon, stageIcons } from './icons'
+import { usageLabel } from './core/desktop'
 import { locale, messages } from './i18n'
 import zh from './locales/zh/network'
 import en from './locales/en/network'
@@ -151,6 +152,7 @@ export function History({ tasks, replay }: { tasks: Task[]; replay: (task: Task)
                 {new Date(task.events[0].timestamp).toLocaleString(dateLocale(), { hourCycle: 'h23' })} ·{' '}
                 {t(task.events.length === 1 ? 'oneEvent' : 'events', { count: task.events.length })}
               </p>
+              {task.usage && <p>{usageLabel(task.usage, locale(), true)}</p>}
             </div>
             <Badge status={last(task).status} task={task} />
             <span className="replay-link">

@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import type { Notice, Usage } from '../src/core/activity'
+
+export type { Usage }
 
 export type Step = {
   traceId: string
@@ -11,13 +14,18 @@ export type Step = {
   code: string
   durationMs?: number
   eventId?: string
+  usage?: Usage
+  count?: number
 }
 
 type Level = 'info' | 'warn' | 'error'
+type NoticeOptions = { count?: number; eventId?: string }
 type LogFields = { op?: string; traceId?: string; durationMs?: number; eventId?: string }
 type Event =
   | ({ kind: 'log'; level: Level; code: string } & LogFields)
   | ({ kind: 'step' } & Step)
+  | ({ kind: 'notify'; traceId: string; level: Notice['level']; code: string } & NoticeOptions)
+  | { kind: 'usage'; traceId: string; code: string; usage: Usage; eventId?: string }
   | { kind: 'poll'; count: number; level: Level; code: string; durationMs?: number; eventId?: string }
 type Receipt = { duplicate: boolean; taskId?: string }
 type Options = { port?: string | number; home?: string }
@@ -60,8 +68,13 @@ export function createReporter(
       op: string,
       status: Step['status'],
       code: string,
-      durationMs?: number
-    ) => report({ kind: 'step', traceId, seq, op, status, code, durationMs }),
+      durationMs?: number,
+      usage?: Usage
+    ) => report({ kind: 'step', traceId, seq, op, status, code, durationMs, usage }),
+    notify: (traceId: string, level: Notice['level'], code: string, options: NoticeOptions = {}) =>
+      report({ ...options, kind: 'notify', traceId, level, code }),
+    usage: (traceId: string, usage: Usage, eventId?: string) =>
+      report({ kind: 'usage', traceId, code: 'USAGE_REPORTED', usage, eventId }),
     log: (level: Level, code: string, fields: LogFields = {}) =>
       report({ ...fields, kind: 'log', level, code })
   }

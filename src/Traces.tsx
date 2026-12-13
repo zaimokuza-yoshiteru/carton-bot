@@ -17,7 +17,10 @@ import { repo, revision } from './core/scenarios'
 import { signal } from './core/traffic'
 import { hasAssistant, monitoring } from './monitor'
 import { Badge, time, waitLabel } from './panels'
-import { messages } from './i18n'
+import { usageLabel } from './core/desktop'
+import alertZh from './locales/zh/desktop'
+import alertEn from './locales/en/desktop'
+import { locale, messages } from './i18n'
 import zh from './locales/zh/network'
 import en from './locales/en/network'
 
@@ -129,6 +132,15 @@ type Props = {
   clear: () => void
 }
 
+function UsageLine({ task }: { task: Task }) {
+  if (!task.usage) return null
+  return (
+    <div className="task-usage">
+      <span>{(locale() === 'en' ? alertEn : alertZh).usage}</span> {usageLabel(task.usage, locale(), true)}
+    </div>
+  )
+}
+
 function TraceLink({ task, inspect }: Pick<Props, 'inspect'> & { task: Task }) {
   if (!task.traceId) return null
   return (
@@ -169,6 +181,7 @@ function TraceGroup({
       </div>
       {open && (
         <>
+          <UsageLine task={task} />
           <TraceLink task={task} inspect={inspect} />
           <Steps task={task} readOnly={readOnly} paused={paused} />
         </>
@@ -230,6 +243,7 @@ export function Traces({ tasks, paused, readOnly, replay, inspect, remove, clear
         </div>
       ) : (
         <>
+          <UsageLine task={first} />
           <TraceLink task={first} inspect={inspect} />
           <div
             className="timeline"

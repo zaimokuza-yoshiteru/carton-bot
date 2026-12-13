@@ -1,4 +1,5 @@
 import type { Locale } from '../src/i18n'
+import { addUsage, parseUsage, type Usage } from '../src/core/activity'
 import zh from '../src/locales/zh/service'
 import en from '../src/locales/en/service'
 import { z } from 'zod'
@@ -24,7 +25,13 @@ export type ModelInput = {
   catalog: Capability[]
   retry: boolean
 }
-export type Model = ((input: ModelInput, signal: AbortSignal) => Promise<unknown>) & {
+/** One measurement for this request, from provider metadata only. Never part of the prompt or plan. */
+export type ReportUsage = (usage: Usage) => void
+export type Model = ((
+  input: ModelInput,
+  signal: AbortSignal,
+  reportUsage?: ReportUsage
+) => Promise<unknown>) & {
   readonly timeoutMs?: number
   /** Wait for resources owned by cancelled requests before host shutdown. */
   readonly drain?: () => Promise<void>
@@ -85,7 +92,7 @@ export function configuredModel(
     url.hash
   )
     throw Error('模型地址需为 HTTPS 或本机 HTTP，不可包含凭据、查询参数或片段')
-  return async (input, signal) => {
+  return async (input, signal, reportUsage) => {
     const res = await transport(url, {
       method: 'POST',
       signal,
@@ -112,8 +119,18 @@ export function configuredModel(
       chunks.push(chunk)
     }
     try {
-      const content = JSON.parse(Buffer.concat(chunks).toString('utf8')).choices[0].message.content
-      return JSON.parse(content)
+      const response = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      // A malformed answer may still have consumed tokens. Never inspect the answer for counters.
+      const usage = response?.usage
+      if (usage && reportUsage) {
+        const counts = parseUsage({
+          ...(usage.prompt_tokens !== undefined && { inputTokens: usage.prompt_tokens }),
+          ...(usage.completion_tokens !== undefined && { outputTokens: usage.completion_tokens }),
+          ...(usage.total_tokens !== undefined && { totalTokens: usage.total_tokens })
+        })
+        if (counts) reportUsage(counts)
+      }
+      return JSON.parse(response.choices[0].message.content)
     } catch {
       return null
     }
@@ -162,7 +179,8 @@ export async function plan(
   validate: (plan: Extract<Plan, { name: string }>) => boolean,
   model?: Model,
   stop?: AbortSignal,
-  language: Locale = 'zh'
+  language: Locale = 'zh',
+  onUsage?: ReportUsage
 ): Promise<Plan> {
   const direct = command.exec(question)
   if (!direct && question.startsWith('/')) throw Error('INVALID_ARGUMENTS')
@@ -184,6 +202,7 @@ export async function plan(
     .filter((t) => !t.action && (t.code === 'AI_ANSWER' || t.code === 'AI_CLARIFY'))
     .slice(-4)
     .map((t) => ({ question: t.question, reply: t.text }))
+  let cumulative: Usage | undefined
   for (const retry of [false, true]) {
     const deadline = AbortSignal.timeout(model.timeoutMs ?? 20000)
     const signal = stop ? AbortSignal.any([stop, deadline]) : deadline
@@ -191,10 +210,17 @@ export async function plan(
     // A custom adapter may ignore the signal. Never act on a late reply.
     const cancellation = Promise.withResolvers<never>()
     const cancel = () => cancellation.reject(signal.reason)
+    let measured: Usage | undefined
+    const reportUsage: ReportUsage = (usage) => {
+      if (!signal.aborted) measured ??= parseUsage(usage)
+    }
     try {
       signal.throwIfAborted()
       signal.addEventListener('abort', cancel, { once: true })
-      raw = await Promise.race([cancellation.promise, model({ question, history, catalog, retry }, signal)])
+      raw = await Promise.race([
+        cancellation.promise,
+        model({ question, history, catalog, retry }, signal, reportUsage)
+      ])
       signal.throwIfAborted()
     } catch {
       if (stop?.aborted) throw Error('AI_UNAVAILABLE')
@@ -202,6 +228,15 @@ export async function plan(
       throw Error(signal.aborted ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE')
     } finally {
       signal.removeEventListener('abort', cancel)
+      // Settle each attempt once, including a corrective retry. Late callbacks cannot update another turn.
+      if (measured && onUsage) {
+        cumulative = addUsage(cumulative, measured)
+        try {
+          onUsage(cumulative)
+        } catch {
+          // Metering must never cause another model request or suppress a valid plan.
+        }
+      }
     }
     const parsed = intent.safeParse(raw)
     if (parsed.success && (!('name' in parsed.data) || validate(parsed.data))) return parsed.data

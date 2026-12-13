@@ -2,16 +2,15 @@ import assert from 'node:assert/strict'
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { checkAlerts } from './alerts-smoke'
 import { _electron } from 'playwright-core'
-import { root, runtimeFiles } from './release'
+import { desktopFiles, root, runtimeFiles } from './release'
 
 function prepareApp(app: string) {
   const files = [
     ...runtimeFiles(),
     'package.json',
-    'build/desktop/main.js',
-    'build/desktop/preload.js',
-    'build/desktop/agents.js',
+    ...desktopFiles,
     'desktop/icons/carton.ico',
     'src/avatars/assistant.png'
   ]
@@ -20,7 +19,9 @@ function prepareApp(app: string) {
   mkdirSync(join(app, 'build/team'))
   writeFileSync(
     join(app, 'build/team/index.js'),
-    `exports.team = { levels: ['read'], model: async ({ question }) => ({ type: 'answer', text: '团队回复 · ' + question }) }`
+    `exports.team = { levels:['read'],
+    registry: {v:1,sources:[{id:'sample',name:'Sample'}],tools:[{id:'sample',name:'项目构建',role:'engineering',actions:[['check','检查版本',4]]}]},
+    noticeLabels:{FILES_READY:{zh:'文件就绪',en:'Files ready'}}, model: async ({ question }) => ({ type: 'answer', text: '团队回复 · ' + question }) }`
   )
   // Keep the Electron entry and workspace composition unchanged. Only the copied HTTP host uses port 0.
   appendFileSync(
@@ -76,6 +77,7 @@ async function checkDesktop(app: string, home: string, simulator: boolean) {
       assert.equal(url.hostname, '127.0.0.1')
       assert.ok(!url.hash, 'Workspace must clear the launch fragment')
       assert.equal(await page.evaluate(() => 'carton' in window || 'require' in window), false)
+      await checkAlerts(desktop, page, home)
       await page.getByRole('button', { name: '切换到英文' }).click()
       await page.getByRole('button', { name: 'AI Chat', exact: true }).click()
       await page.getByText('Model chat', { exact: true }).waitFor()
@@ -106,6 +108,72 @@ async function checkDesktop(app: string, home: string, simulator: boolean) {
   }
 }
 
+async function checkPetStartup(app: string, home: string) {
+  mkdirSync(home)
+  const desktop = await _electron.launch({
+    cwd: app,
+    args: [app, '--user-data-dir=' + join(home, 'electron'), '--pet'],
+    env: isolatedEnvironment(home),
+    timeout: 30000
+  })
+  try {
+    // A fast startup can have both windows ready before the first Playwright callback.
+    const first = await desktop.firstWindow({ timeout: 20000 })
+    const second =
+      desktop.windows().find((page) => page !== first) ??
+      (await desktop.waitForEvent('window', { timeout: 20000 }))
+    await first.waitForFunction(() => !!window.cartonDesktop, null, { polling: 100, timeout: 10000 })
+    const [pet, workspace] = (await first.evaluate(() => window.cartonDesktop!.companion))
+      ? [first, second]
+      : [second, first]
+    pet.setDefaultTimeout(10000)
+    workspace.setDefaultTimeout(10000)
+    await pet.locator('.pet-face').waitFor()
+    await pet.waitForFunction(async () => (await window.cartonDesktop!.snapshot()).pet)
+    assert.ok(
+      await desktop.evaluate(({ BrowserWindow }) => {
+        const windows = BrowserWindow.getAllWindows()
+        const visible = windows.filter((win) => win.isVisible())
+        return windows.length === 2 && visible.length === 1 && visible[0].isAlwaysOnTop()
+      })
+    )
+    assert.ok(
+      await pet.evaluate(
+        () =>
+          location.hostname === '127.0.0.1' &&
+          !location.hash &&
+          !location.search &&
+          !sessionStorage.getItem('carton.access') &&
+          !('carton' in window || 'require' in window || 'ipcRenderer' in window)
+      ),
+      'Companion must not receive a launch credential or simulator privileges'
+    )
+    // The isolated host has a fresh origin on every launch. Reload the hidden dashboard
+    // with saved preferences to check that appearance reaches an already-running pet.
+    await workspace.locator('.drawing').waitFor({ state: 'attached' })
+    await workspace.evaluate(() => {
+      localStorage.setItem('carton.locale', 'en')
+      localStorage.setItem('carton.paper', 'false')
+    })
+    await workspace.reload()
+    await pet.locator('.pet-root[data-dark="true"][lang="en"] .pet-face').waitFor()
+    const closed = pet.waitForEvent('close')
+    await pet.getByRole('button', { name: 'Back to workspace' }).click()
+    await closed
+    await workspace.locator('.app.ink nav button.active').filter({ hasText: 'Workspace' }).waitFor()
+    assert.ok(await workspace.evaluate(() => !!sessionStorage.getItem('carton.access')))
+    assert.ok(
+      await desktop.evaluate(({ BrowserWindow }) => {
+        const windows = BrowserWindow.getAllWindows()
+        return windows.length === 1 && windows[0].isVisible() && !windows[0].isAlwaysOnTop()
+      })
+    )
+    console.log('Direct companion launch, isolated session, saved appearance and workspace restore passed')
+  } finally {
+    await desktop.close()
+  }
+}
+
 async function main() {
   const directory = mkdtempSync(join(tmpdir(), 'carton-smoke-'))
   try {
@@ -113,6 +181,7 @@ async function main() {
     prepareApp(app)
     await checkDesktop(app, join(directory, 'simulator'), true)
     await checkDesktop(app, join(directory, 'workspace'), false)
+    await checkPetStartup(app, join(directory, 'companion'))
   } finally {
     rmSync(directory, { force: true, recursive: true, maxRetries: 5 })
   }

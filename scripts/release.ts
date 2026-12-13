@@ -45,6 +45,7 @@ export function runtimeFiles() {
     'src/locales/en/core',
     'src/locales/zh/examples',
     'src/locales/en/examples',
+    'src/core/activity',
     'src/core/examples',
     'src/core/focus',
     'src/core/catalog',
@@ -69,3 +70,14 @@ export function runtimeFiles() {
     ...zod.map((path) => 'node_modules/zod/' + path)
   ]
 }
+
+export const desktopFiles = [
+  'build/desktop/main.js',
+  'build/desktop/preload.js',
+  'build/desktop/agents.js',
+  'build/desktop/host.js',
+  'build/desktop/alerts.js',
+  'build/src/core/desktop.js',
+  'build/src/locales/en/desktop.js',
+  'build/src/locales/zh/desktop.js'
+]

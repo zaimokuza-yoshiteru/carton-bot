@@ -1,20 +1,25 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { desktopHost, secureWindow } from './host'
+import { team } from '../workspace/team'
 import { createRuntime, initialState, type Command, type State } from '../src/core/runtime'
 import { startWorkspace } from '../workspace/start'
 import { defaultHome } from '../local/registry'
 import { readAgents, supervise } from './agents'
 
-function simulate(win: BrowserWindow) {
+function simulate(win: BrowserWindow, host: ReturnType<typeof desktopHost>) {
   const db = new DatabaseSync(join(app.getPath('userData'), 'carton.sqlite'))
   db.exec('CREATE TABLE IF NOT EXISTS runtime (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
   const row = db.prepare('SELECT data FROM runtime WHERE id=1').get()
   const save = db.prepare('INSERT OR REPLACE INTO runtime VALUES (1, ?)')
   const state: State = row ? JSON.parse(String(row.data)) : initialState(Date.now())
   if (state.version !== 1) throw Error('不支持的运行时存档版本')
+  host.simulation(state, true)
   const runtime = createRuntime(state, (next) => {
     save.run(JSON.stringify(next))
+    host.simulation(next)
     if (!win.isDestroyed()) win.webContents.send('state', next)
   })
   ipcMain.handle('snapshot', () => runtime.snapshot())
@@ -31,6 +36,8 @@ function simulate(win: BrowserWindow) {
 }
 
 async function openWindow() {
+  if (process.platform === 'win32')
+    app.setAppUserModelId(app.isPackaged ? 'CartonBot.Desktop' : process.execPath)
   const simulator = process.argv.includes('--simulator')
   const agents = !simulator && process.argv.includes('--agents') ? readAgents(defaultHome) : []
   const root = app.getAppPath()
@@ -45,45 +52,64 @@ async function openWindow() {
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
-      preload: simulator ? join(__dirname, 'preload.js') : undefined,
+      preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false
     }
   })
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  win.setMenu(null)
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
-  app.on('second-instance', () => {
-    if (win.isDestroyed()) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
-  })
-  win.once('ready-to-show', () => win.show())
-  win.on('closed', () => app.quit())
+  secureWindow(win)
+  function attach(page: string, retained?: (id: string) => boolean) {
+    const host = desktopHost(win, page, simulator ? undefined : team.noticeLabels, retained)
+    app.on('second-instance', (_event, argv) =>
+      argv.includes('--pet') ? void host.showPet() : host.showWorkspace()
+    )
+    win.once('ready-to-show', () => {
+      if (process.argv.includes('--pet')) void host.showPet()
+      else win.show()
+    })
+    win.on('closed', () => app.quit())
+    return host
+  }
   if (simulator) {
     session.defaultSession.webRequest.onHeadersReceived({ urls: ['file://*/*'] }, (details, callback) =>
       callback({
         responseHeaders: {
           ...details.responseHeaders,
           'Content-Security-Policy': [
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src blob:"
           ]
         }
       })
     )
-    shutdown = simulate(win)
-    await win.loadFile(join(__dirname, '../../dist/index.html'))
+    const page = pathToFileURL(join(__dirname, '../../dist/index.html')).href
+    const host = attach(page)
+    const stop = simulate(win, host)
+    shutdown = async () => {
+      host.close()
+      await stop()
+    }
+    await win.loadURL(page)
     return
   }
 
-  // Live HTTP pages already carry the server's same-origin CSP. No preload or IPC.
+  // The assistant capability is confined to the dashboard. The pet only loads the public page.
   const server = await startWorkspace({ template: process.argv.includes('--template') ? true : undefined })
+  const host = attach(server.url + '/', (id) =>
+    [...server.monitor.tasks.values()].some((task) => task.id === id)
+  )
+  const unsubscribe = server.monitor.subscribeNotices((notice) => {
+    const phases = [...server.monitor.tasks.values()].map((task) => task.events.at(-1)!.status)
+    const waiting = phases.filter((status) => status === 'waiting').length
+    host.receive(notice, waiting + phases.filter((status) => status === 'running').length, waiting)
+  })
   const stopAgents = supervise(agents, server.url, (code, level, extra) =>
     server.monitor.system(code, level, extra)
   )
   shutdown = async () => {
+    unsubscribe()
+    host.close()
     try {
       await stopAgents()
     } finally {

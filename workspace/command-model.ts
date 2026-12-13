@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, parse, resolve } from 'node:path'
-import { maxResponseBytes, plannerMessages, type Model, type ModelInput } from './planner'
+import { maxResponseBytes, plannerMessages, type Model, type ModelInput, type ReportUsage } from './planner'
 
 export type CommandModelOptions = {
   command: string
@@ -12,6 +12,8 @@ export type CommandModelOptions = {
   /** Optional dedicated home for persistent CLI settings. Defaults to a temporary home. */
   profile?: string
   timeoutMs?: number
+  /** Decode a trusted CLI's JSON envelope. Only its measured metadata may be reported here. */
+  parseResponse?: (response: unknown, reportUsage: ReportUsage) => unknown
 }
 
 export function commandEnvironment(temp: string, profile = temp) {
@@ -56,7 +58,12 @@ async function stopTree(child: ChildProcess) {
   }
 }
 
-async function invoke(options: CommandModelOptions, input: ModelInput, signal: AbortSignal) {
+async function invoke(
+  options: CommandModelOptions,
+  input: ModelInput,
+  signal: AbortSignal,
+  reportUsage: ReportUsage
+) {
   signal.throwIfAborted()
   const temp = await mkdtemp(join(resolve(tmpdir()), 'carton-model-'))
   try {
@@ -100,7 +107,8 @@ async function invoke(options: CommandModelOptions, input: ModelInput, signal: A
     if (stopping || code !== 0) throw Error('AI_UNAVAILABLE')
     try {
       const raw = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
-      return JSON.parse(raw) as unknown
+      const response: unknown = JSON.parse(raw)
+      return options.parseResponse ? options.parseResponse(response, reportUsage) : response
     } catch {
       return null
     }
@@ -116,7 +124,7 @@ function absolute(path: string) {
 
 /** Only use a trusted, separately restricted planner. This transport is not a sandbox. */
 export function createCommandModel(options: CommandModelOptions): Model {
-  const { command, cwd, profile, args, timeoutMs = 20000 } = options
+  const { command, cwd, profile, args, parseResponse, timeoutMs = 20000 } = options
   if (!absolute(command) || !absolute(cwd) || (profile !== undefined && !absolute(profile)))
     throw Error('命令、工作目录和配置目录必须使用绝对路径')
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
@@ -138,9 +146,9 @@ export function createCommandModel(options: CommandModelOptions): Model {
       clearTimeout(timer)
     }
   }
-  const model: Model = async (input, signal) => {
+  const model: Model = async (input, signal, reportUsage = () => {}) => {
     await drain()
-    const job = invoke({ command, cwd, profile, args }, input, signal)
+    const job = invoke({ command, cwd, profile, args, parseResponse }, input, signal, reportUsage)
     active.set(job, signal)
     try {
       return await job

@@ -14,6 +14,8 @@ export type WorkspacePlugin = Partial<
 > & {
   registry?: RegistryInput
   model?: Model | null
+  // Only reviewed, static labels reach banners. Reporters send a code and an optional count.
+  noticeLabels?: Record<string, Partial<Record<'zh' | 'en', string>>>
 }
 
 const settings = z.strictObject({

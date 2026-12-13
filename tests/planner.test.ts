@@ -82,6 +82,34 @@ test('模型接口只接收允许的历史，限制返回大小。格式错误�
   assert.deepEqual(result, { type: 'clarify', question: '想查哪个服务？' })
 })
 
+test('回答中自报的计数和无效服务字段均不会形成用量，也不触发额外模型调用', async () => {
+  let calls = 0
+  const adapter = configuredModel(
+    { CARTON_AI_URL: 'https://model.invalid/', CARTON_AI_MODEL: 'local' },
+    async () => {
+      calls++
+      return Response.json({
+        choices: [{ message: { content: '{"type":"answer","text":"ACU 30"}' } }],
+        usage: { total_tokens: -1, acu: 300 }
+      })
+    }
+  )
+  const meters: unknown[] = []
+  const reply = await plan(
+    '自由问题',
+    [],
+    [],
+    () => true,
+    adapter,
+    undefined,
+    'zh',
+    (u) => meters.push(u)
+  )
+  assert.deepEqual(reply, { type: 'answer', text: 'ACU 30' })
+  assert.deepEqual(meters, [])
+  assert.equal(calls, 1)
+})
+
 test('设置页和助手共享轮询状态，业务上报不掩盖轮询超时', () => {
   const source = { intervalSeconds: 5, lastSeen: 99000, lastPoll: 0, level: 'error' }
   assert.equal(healthStatus(source, 10, 89000), '启动中')

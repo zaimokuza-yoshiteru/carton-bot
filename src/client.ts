@@ -76,4 +76,5 @@ function browserBridge(): Bridge {
   }
 }
 
-export const bridge = monitoring ? monitorBridge() : (window.carton ?? browserBridge())
+export const bridge =
+  monitoring || window.cartonDesktop?.companion ? monitorBridge() : (window.carton ?? browserBridge())

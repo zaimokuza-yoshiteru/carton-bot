@@ -1,0 +1,333 @@
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  screen,
+  Tray,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent
+} from 'electron'
+import { join } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
+import type { Notice } from '../src/core/activity'
+import type { State } from '../src/core/runtime'
+import type { WorkspacePlugin } from '../workspace/team'
+import zh from '../src/locales/zh/desktop'
+import en from '../src/locales/en/desktop'
+import { AlertCenter, deliveryFailure } from './alerts'
+
+const width = 360,
+  height = 352
+const preferencesFile = () => join(app.getPath('userData'), 'desktop.json')
+function preferences() {
+  try {
+    const p = JSON.parse(readFileSync(preferencesFile(), 'utf8'))
+    return {
+      enabled: p.enabled !== false,
+      progress: p.progress === true,
+      position:
+        Number.isSafeInteger(p.x) && Number.isSafeInteger(p.y)
+          ? { x: p.x as number, y: p.y as number }
+          : undefined
+    }
+  } catch {
+    return { enabled: true, progress: false, position: undefined }
+  }
+}
+
+export function secureWindow(window: BrowserWindow) {
+  window.setMenu(null)
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  window.webContents.on('will-attach-webview', (event) => event.preventDefault())
+}
+
+export function desktopHost(
+  win: BrowserWindow,
+  page: string,
+  labels?: WorkspacePlugin['noticeLabels'],
+  retained?: (id: string) => boolean
+) {
+  let pet: BrowserWindow | undefined
+  let tray: Tray | undefined
+  let closed = false
+  let loading = false
+  const { position: initial, ...prefs } = preferences()
+  let position = initial
+  const native = new Set<Notification>()
+  function send(target: BrowserWindow | undefined, channel: string, payload: unknown) {
+    if (target && !target.isDestroyed() && !target.webContents.isDestroyed())
+      target.webContents.send(channel, payload)
+  }
+  function broadcast() {
+    if (closed) return
+    send(win, 'carton:state', center.state)
+    send(pet, 'carton:state', center.state)
+  }
+  const center = new AlertCenter(
+    prefs,
+    Notification.isSupported(),
+    (item, result) => {
+      const banner = new Notification({
+        title: [item.taskId || 'Carton Bot', item.title].join(' · '),
+        body: [item.body, item.usage].filter(Boolean).join('\n'),
+        silent: true
+      })
+      native.add(banner)
+      if (native.size > 20) {
+        const oldest = native.values().next().value!
+        native.delete(oldest)
+        oldest.close()
+      }
+      banner.once('click', () => {
+        if (!closed) showWorkspace(item.taskId)
+      })
+      banner.once('close', () => native.delete(banner))
+      banner.once('failed', (_event, reason) => {
+        native.delete(banner)
+        result(deliveryFailure(process.platform, reason))
+      })
+      try {
+        banner.show()
+        // A synchronous failure removes the banner before show() returns.
+        if (native.has(banner)) result('sent')
+      } catch {
+        native.delete(banner)
+        result('failed')
+      }
+    },
+    broadcast,
+    labels
+  )
+  const status = center.state
+  // Managed processes may report before the hidden dashboard is ready.
+  status.pet = process.argv.includes('--pet')
+  function save() {
+    try {
+      writeFileSync(
+        preferencesFile(),
+        JSON.stringify({ enabled: status.enabled, progress: status.progress, ...position }),
+        { mode: 0o600 }
+      )
+    } catch {
+      /* Session controls still work with a read-only profile. */
+    }
+  }
+  function locate() {
+    const { workArea: area } = position
+      ? screen.getDisplayMatching({ ...position, width, height })
+      : screen.getPrimaryDisplay()
+    const x = area.x + area.width - width,
+      y = area.y + area.height - height
+    return {
+      x: Math.max(area.x, Math.min(x, position?.x ?? x - 12)),
+      y: Math.max(area.y, Math.min(y, position?.y ?? y - 12))
+    }
+  }
+  function clamp() {
+    if (!pet || pet.isDestroyed()) return
+    const { x, y } = locate()
+    pet.setPosition(x, y)
+  }
+  screen.on('display-removed', clamp)
+  screen.on('display-metrics-changed', clamp)
+  function showWorkspace(taskId?: string) {
+    if (closed || win.isDestroyed()) return
+    center.mode(false)
+    tray?.destroy()
+    tray = undefined
+    const previous = pet
+    pet = undefined
+    if (previous && !previous.isDestroyed()) previous.destroy()
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    if (taskId) {
+      const exists = retained ? retained(taskId) : lastEvents.has(taskId)
+      send(win, 'carton:task', exists ? taskId : null)
+    }
+  }
+  function setupTray() {
+    const words = status.language === 'en' ? en : zh
+    const image = nativeImage.createFromPath(
+      join(
+        app.getAppPath(),
+        process.platform === 'win32' ? 'desktop/icons/carton.ico' : 'src/avatars/assistant.png'
+      )
+    )
+    if (image.isEmpty()) return
+    tray = new Tray(image.resize({ width: 20, height: 20 }))
+    tray.setToolTip('Carton Bot')
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: words.back, click: () => showWorkspace() },
+        { type: 'separator' },
+        { label: words.quit, click: () => app.quit() }
+      ])
+    )
+    if (process.platform !== 'darwin') tray.on('click', () => showWorkspace())
+  }
+  async function showPet() {
+    if (loading || pet || closed) return
+    loading = true
+    try {
+      const next = new BrowserWindow({
+        ...locate(),
+        width,
+        height,
+        useContentSize: true,
+        title: 'Carton Bot',
+        show: false,
+        frame: false,
+        transparent: true,
+        hasShadow: false,
+        backgroundColor: '#00000000',
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        resizable: false,
+        fullscreenable: false,
+        maximizable: false,
+        minimizable: false,
+        webPreferences: {
+          preload: join(__dirname, 'preload.js'),
+          additionalArguments: ['--carton-companion'],
+          contextIsolation: true,
+          sandbox: true,
+          nodeIntegration: false
+        }
+      })
+      pet = next
+      secureWindow(next)
+      next.setAlwaysOnTop(true, 'floating')
+      if (process.platform === 'darwin')
+        next.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+      if (process.platform !== 'linux') next.setIgnoreMouseEvents(true, { forward: true })
+      next.on('moved', () => {
+        if (next.isDestroyed()) return
+        const [x, y] = next.getPosition()
+        position = { x, y }
+        save()
+      })
+      const restore = () => {
+        if (pet === next && !closed) showWorkspace()
+      }
+      next.once('closed', restore)
+      next.webContents.once('render-process-gone', restore)
+      // Same storage origin for local characters, no session fragment or conversation controls.
+      await next.loadURL(page)
+      if (pet !== next || closed || next.isDestroyed()) return
+      try {
+        setupTray()
+      } catch {
+        /* The companion has its own return button. */
+      }
+      center.mode(true)
+      win.hide()
+      next.showInactive()
+    } catch {
+      if (!closed) showWorkspace()
+    } finally {
+      loading = false
+    }
+  }
+  function trusted(event: IpcMainEvent | IpcMainInvokeEvent, target: BrowserWindow | undefined) {
+    return (
+      !closed &&
+      target &&
+      !target.isDestroyed() &&
+      event.sender === target.webContents &&
+      event.senderFrame === target.webContents.mainFrame &&
+      event.senderFrame.url.split('#')[0] === page
+    )
+  }
+  ipcMain.handle('carton:status', (event) => {
+    if (!trusted(event, win) && !trusted(event, pet)) throw Error('UNAVAILABLE')
+    return status
+  })
+  let lastTest = 0
+  ipcMain.on('carton:desktop', (event, action, value) => {
+    const fromPet = trusted(event, pet)
+    if (!fromPet && !trusted(event, win)) return
+    if (action === 'test' && ['info', 'success', 'failure'].includes(value) && Date.now() - lastTest >= 250) {
+      lastTest = Date.now()
+      center.test(value)
+    } else if (action === 'workspace') {
+      showWorkspace(
+        typeof value === 'string' &&
+          (value === status.bubble?.taskId || status.history.some((row) => row.taskId === value))
+          ? value
+          : undefined
+      )
+    } else if (action === 'enable' && typeof value === 'boolean') {
+      center.enable(value)
+      save()
+    } else if (action === 'snooze' && (value === 0 || value === 15)) center.snooze(value)
+    else if (fromPet) {
+      if (action === 'hover' && typeof value === 'boolean' && process.platform !== 'linux')
+        pet?.setIgnoreMouseEvents(!value, { forward: true })
+      if (action === 'dismiss') center.dismiss()
+    } else if (action === 'pet') void showPet()
+    else if (action === 'progress' && typeof value === 'boolean') {
+      status.progress = value
+      save()
+      broadcast()
+    } else if (action === 'appearance' && value) {
+      status.language = value.language === 'en' ? 'en' : 'zh'
+      status.dark = value.dark === true
+      status.avatar = value.avatar === 'pet' ? 'pet' : 'grok'
+      center.refresh()
+    }
+  })
+  let lastEvents = new Map<string, string>()
+  return {
+    showWorkspace,
+    showPet,
+    receive(notice: Notice, active: number, waiting: number) {
+      status.waiting = waiting
+      status.active = active
+      center.receive(notice)
+    },
+    simulation(state: State, initial = false) {
+      status.waiting = state.tasks.filter((task) => task.events.at(-1)!.status === 'waiting').length
+      status.active = state.tasks.filter((task) =>
+        ['running', 'waiting'].includes(task.events.at(-1)!.status)
+      ).length
+      for (const task of state.tasks) {
+        const current = task.events.at(-1)!
+        if (initial || lastEvents.get(task.id) === current.eventId) continue
+        const phase =
+          current.status === 'running' ? (lastEvents.has(task.id) ? 'progress' : 'start') : current.status
+        const level =
+          phase === 'completed'
+            ? 'success'
+            : ['failed', 'blocked', 'rejected'].includes(phase)
+              ? 'failure'
+              : 'info'
+        center.receive({
+          taskId: task.id,
+          traceId: task.id,
+          phase,
+          level,
+          automatic: true,
+          title: current.title,
+          code: 'SIMULATION'
+        })
+      }
+      lastEvents = new Map(state.tasks.map((task) => [task.id, task.events.at(-1)!.eventId]))
+    },
+    close() {
+      closed = true
+      screen.off('display-removed', clamp)
+      screen.off('display-metrics-changed', clamp)
+      ipcMain.removeHandler('carton:status')
+      ipcMain.removeAllListeners('carton:desktop')
+      center.close()
+      tray?.destroy()
+      pet?.destroy()
+      for (const banner of native) banner.close()
+    }
+  }
+}

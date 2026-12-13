@@ -1,0 +1,20 @@
+export default {
+  recent: '最近动态',
+  move: '拖动桌宠',
+  restore: '返回工作台',
+  close: '收起最近动态',
+  dismiss: '关闭气泡',
+  task: '查看任务',
+  active: '{count} 项进行中',
+  waiting: '{count} 项等待中',
+  empty: '任务有新进展时，会在这里显示。',
+  test: '测试',
+  info: '测试提示气泡',
+  success: '测试成功气泡',
+  failure: '测试失败气泡',
+  enable: '开启提醒',
+  snooze: '暂停 15 分钟',
+  resume: '恢复提醒',
+  muted: '暂停至',
+  off: '提醒已关闭'
+}

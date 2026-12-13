@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { licenses, root, runtimeFiles, writePublicTeam } from './release'
+import { licenses, desktopFiles, root, runtimeFiles, writePublicTeam } from './release'
 
 if (process.platform !== 'win32') throw Error('请在 Windows 构建免安装目录')
 const dist = join(root, 'node_modules/electron/dist')
@@ -9,14 +9,7 @@ if (!existsSync(join(dist, 'electron.exe'))) throw Error('请先运行 node node
 const out = join(root, 'release/CartonBot')
 if (existsSync(out)) throw Error('请先移走 release/CartonBot，避免打包旧版或私有文件')
 const app = join(out, 'resources/app')
-const files = [
-  ...runtimeFiles(),
-  'package.json',
-  'desktop/icons/carton.ico',
-  'build/desktop/main.js',
-  'build/desktop/preload.js',
-  'build/desktop/agents.js'
-]
+const files = [...runtimeFiles(), 'package.json', 'desktop/icons/carton.ico', ...desktopFiles]
 mkdirSync(app, { recursive: true })
 for (const file of readdirSync(dist)) {
   if (file !== 'resources') {

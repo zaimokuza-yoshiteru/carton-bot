@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createCommandModel } from '../workspace/command-model'
-import { plan } from '../workspace/planner'
+import { plan, type Model } from '../workspace/planner'
 
 function fixture(t: TestContext, script: string, timeoutMs?: number) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'carton model 测试 ')))
@@ -56,6 +56,39 @@ test('未指定模型配置目录时只用临时目录，接受刚好 64 KiB 的
   })
   assert.deepEqual(await plan('自由输入', [], [], () => true, model), { type: 'answer', text: 'ok' })
   assert(prompt && !existsSync(prompt))
+})
+
+test('命令模型仅在适配器明确解析可信响应元数据时报告 ACU', async () => {
+  const envelope = { metrics: { units: 0.025 }, result: { type: 'answer', text: 'ACU 999' } }
+  const options = {
+    command: process.execPath,
+    cwd: tmpdir(),
+    args: () => ['-e', 'console.log(JSON.stringify(' + JSON.stringify(envelope) + '))']
+  }
+  const model = createCommandModel({
+    ...options,
+    parseResponse(response, reportUsage) {
+      const { metrics, result } = response as typeof envelope
+      reportUsage({ acu: metrics.units })
+      return result
+    }
+  })
+  const meters: unknown[] = []
+  const run = (adapter: Model) =>
+    plan(
+      '自由问题',
+      [],
+      [],
+      () => true,
+      adapter,
+      undefined,
+      'zh',
+      (u) => meters.push(u)
+    )
+  assert.deepEqual(await run(model), envelope.result)
+  assert.deepEqual(meters, [{ acu: 0.025 }])
+  await assert.rejects(run(createCommandModel(options)), /AI_INVALID_OUTPUT/)
+  assert.deepEqual(meters, [{ acu: 0.025 }])
 })
 
 test('命令不存在时回收文件，错误只含固定码', async (t) => {

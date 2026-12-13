@@ -1,4 +1,5 @@
 import { catalog } from './catalog'
+import type { UsageSummary } from './activity'
 import { plan, scenarios, repo, revision, type Launch, type Scenario, type Step } from './scenarios'
 
 import { messages } from '../i18n'
@@ -46,6 +47,7 @@ export type Task = ReturnType<typeof plan> & {
   id: string
   scenario: Scenario | 'external'
   traceId?: string
+  usage?: UsageSummary
   truncated?: boolean
   number: number
   events: Trace[]

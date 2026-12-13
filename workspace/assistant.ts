@@ -246,7 +246,8 @@ export class Assistant {
         (entry) => this.executor.validate(entry),
         this.model,
         this.controller.signal,
-        this.policy.language()
+        this.policy.language(),
+        (usage) => this.monitor.recordUsage(traceId, 'chat_entry', usage)
       )
       if (intent.type === 'answer' || intent.type === 'clarify') {
         turn.text = intent.type === 'answer' ? intent.text : intent.question

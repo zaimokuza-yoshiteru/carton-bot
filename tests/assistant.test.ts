@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
 import { defineTool } from '../executor'
 import type { Conversation } from '../workspace/contracts'
-import type { Model } from '../workspace/planner'
+import { configuredModel, type Model } from '../workspace/planner'
 import { checkWorkspace, startWorkspace, type WorkspaceOptions } from '../workspace/start'
 
 async function fixture(
@@ -411,6 +411,54 @@ test('模型输出格式错误或要求未授权能力时只允许修正一次�
     audit().map((row) => row.actor),
     ['ai', 'ai']
   )
+})
+
+test('同一轮修正计入已上报的两次模型用量，执行器沿用原始轨迹，直达指令不带用量', async (t) => {
+  let calls = 0
+  const model = configuredModel(
+    { CARTON_AI_URL: 'https://model.invalid/', CARTON_AI_MODEL: 'sample' },
+    async () => {
+      const content = ++calls === 1 ? 'invalid' : '{"type":"tool","name":"source_status","args":{}}'
+      return Response.json({
+        choices: [{ message: { content } }],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: calls,
+          total_tokens: 10 + calls,
+          prompt_tokens_details: { cached_tokens: 4 },
+          extra: 'PRIVATE_BILLING_METADATA'
+        }
+      })
+    }
+  )
+  const { app, client, checkPrivacy } = await fixture(t, { model })
+  const session = client()
+  const [turn] = (await session.ask('请检查来源')).turns
+  assert.equal(turn.action, 'source_status')
+  assert.equal(turn.status, 'completed')
+  const task = app.monitor.tasks.get(turn.traceId)!
+  assert.deepEqual(task.usage, { inputTokens: 20, outputTokens: 3, totalTokens: 23 })
+  assert.equal(task.events.at(-1)?.op, 'carton_health.sources')
+  const direct = (await session.ask('/source_status')).turns[1]
+  assert.equal(app.monitor.tasks.get(direct.traceId)!.usage, undefined)
+  assert.equal(calls, 2)
+  await checkPrivacy('PRIVATE_BILLING_METADATA')
+})
+
+test('失败的规划保留已测 ACU，重复和迟到的用量回调不增加统计', async (t) => {
+  let late: (() => void) | undefined
+  const { client, trace } = await fixture(t, {
+    model: async ({ retry }, _signal, reportUsage) => {
+      reportUsage?.({ acu: retry ? 0.2 : 0.1 })
+      reportUsage?.({ acu: 7 })
+      late = () => reportUsage?.({ acu: 99 })
+      return { type: 'answer', text: 'invalid', usage: { acu: 900 } }
+    }
+  })
+  const [turn] = (await client().ask('试运行')).turns
+  late?.()
+  const task = trace(turn.traceId, ['CHAT_ASK', 'CHAT_PLAN', 'AI_INVALID_OUTPUT'])
+  assert.deepEqual(task.usage, { acu: 0.3 })
 })
 
 test('模型服务异常不传递原始错误，不重试网络错误，之后可继续使用本机指令', async (t) => {

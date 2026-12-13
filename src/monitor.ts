@@ -196,15 +196,27 @@ export function monitorBridge(): Bridge {
       if (!session) throw Error(t('offline'))
     }
   }
+  let timer: ReturnType<typeof setTimeout>
+  let refreshing = false
   async function loop() {
-    if (!document.hidden) await refresh()
-    setTimeout(loop, document.hidden ? 4000 : 1000)
+    if (refreshing) return
+    clearTimeout(timer)
+    refreshing = true
+    try {
+      if (!document.hidden) await refresh()
+    } finally {
+      refreshing = false
+      timer = setTimeout(loop, document.hidden ? 4000 : 1000)
+    }
   }
   let boot: Promise<void> | undefined
   return {
     async snapshot() {
       boot ??= refresh().then(() => {
-        setTimeout(loop, 1000)
+        timer = setTimeout(loop, 1000)
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) void loop()
+        })
       })
       await boot
       return state

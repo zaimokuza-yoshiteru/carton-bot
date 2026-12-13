@@ -65,6 +65,8 @@ import { locale, setLocale, messages } from './i18n'
 import zh from './locales/zh/app'
 import en from './locales/en/app'
 import { displayTask } from './core/presentation'
+import { DesktopControls } from './DesktopControls'
+import { Companion } from './Companion'
 
 const t = messages(zh, en)
 
@@ -355,6 +357,20 @@ function App({ initial }: { initial: State }) {
   const [replay, setReplay] = useState<Replay>()
   const [lost, setLost] = useState(false)
   const [filter, setFilter] = useState(false)
+  useEffect(
+    () =>
+      window.cartonDesktop?.onTask((id) => {
+        if (id === null) return
+        setDemoMode(false)
+        setDemo(false)
+        setPanel(undefined)
+        setReplay(undefined)
+        setFilter(false)
+        setChat(false)
+        setLivePicks([id])
+      }),
+    []
+  )
   useEffect(() => {
     const off = bridge.subscribe(setState)
     const fail = () => setLost(true)
@@ -492,6 +508,9 @@ function App({ initial }: { initial: State }) {
                 {t('simulate')}
               </button>
             </>
+          )}
+          {window.cartonDesktop && (
+            <DesktopControls desktop={window.cartonDesktop} dark={!light} language={language} />
           )}
           <button
             className="square language-toggle"
@@ -729,14 +748,16 @@ function App({ initial }: { initial: State }) {
 }
 
 const root = createRoot(document.getElementById('root')!)
-bridge
-  .snapshot()
-  .then((initial) => root.render(<App initial={initial} />))
-  .catch(() => {
-    root.render(
-      <div className="idle-detail">
-        {t('startup')}
-        <button onClick={() => location.reload()}>{t('retry')}</button>
-      </div>
-    )
-  })
+if (window.cartonDesktop?.companion) root.render(<Companion />)
+else
+  bridge
+    .snapshot()
+    .then((initial) => root.render(<App initial={initial} />))
+    .catch(() => {
+      root.render(
+        <div className="idle-detail">
+          {t('startup')}
+          <button onClick={() => location.reload()}>{t('retry')}</button>
+        </div>
+      )
+    })

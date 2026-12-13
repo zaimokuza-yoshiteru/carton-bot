@@ -74,6 +74,30 @@ node build/workspace/start.js
 - 没有插件模型时，清除以上三个变量再重启即可恢复本机模式。也可以在自定义宿主中传入 `startWorkspace({ model: null })`。
 - 如需使用 Responses API 或其他响应格式，请向 `startWorkspace({ model })` 注入符合 `workspace/planner.ts` 中 `Model` 类型的适配器。适配器接受取消信号，返回下表中的对象。仅更换端点不能转换协议。
 
+## 按任务记录模型用量
+
+同一轮对话从规划到工具执行沿用一个 `traceId`。工作台把规划用量记在 `chat_entry` 来源下。若第一次输出无效，程序会把这次已上报的消耗和修正请求的消耗相加。例如第一次用掉 11 个 token，第二次用了 12 个，任务显示 23 个。两次都失败也保留已收到的用量。直达指令、未启用模型和没有用量数据的响应不会产生估算值。
+
+内置 HTTP 适配器读取 [Chat Completions 响应](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)最外层 `usage` 中的 `prompt_tokens`、`completion_tokens`、`total_tokens`。缓存等明细不会再加一次。回答正文里的数字不会作为计量依据。
+
+自定义 `Model(input, signal, reportUsage?)` 可以在返回前调用一次 `reportUsage?.({ acu: 0.125 })`，传入**本次请求**从服务方获得的实测值。同一次请求只采用第一份有效计量，返回后的补报无效。已有两个参数的适配器可以继续使用。用量字段和取值范围见[事件规范](events.md)。
+
+命令行模型默认只接收原有的意图对象。若受信任的程序将计量信息和模型输出分开放在同一个 JSON 对象中，可以在 `createCommandModel` 选项中提供 `parseResponse`。下面使用虚构程序的 `meter.units` 字段演示 ACU 接入，实际字段须按所用版本的接口核对。
+
+```ts
+import type { CommandModelOptions } from '../workspace/command-model'
+
+const parseResponse: CommandModelOptions['parseResponse'] = (response, reportUsage) => {
+  if (!response || typeof response !== 'object' || !('result' in response)) return null
+  const meter = 'meter' in response ? response.meter : undefined
+  if (meter && typeof meter === 'object' && 'units' in meter && typeof meter.units === 'number')
+    reportUsage({ acu: meter.units })
+  return response.result
+}
+```
+
+仅当命令程序保证计量字段独立于生成文本时才启用该解析器。若程序只输出回答，保留默认适配方式。单独的计量服务可以按原 `traceId` 通过[事件接口](events.md)补报，只让一个来源负责同一笔消耗。token 和 ACU 分别累计，不互相换算。计量缺失或部分缺失时只显示已上报数值，无法据此推算完整账单。
+
 ## 输出约定
 
 内置适配器从 `choices[0].message.content` 读取一个 JSON 字符串。每轮返回一个对象，不带 Markdown 围栏。下面的例子分别表示四种可用结果。
