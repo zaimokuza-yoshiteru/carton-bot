@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, type Browser } from 'playwright-core'
+import { chromium, type Browser, type Page } from 'playwright-core'
 import { z } from 'zod'
 import { defineFlow, defineTool } from '../executor'
 import { root } from '../local/server'
@@ -15,14 +15,29 @@ async function serve(options: WorkspaceOptions = {}) {
   return startWorkspace({ home, config, port: 0, template: false, model: null, ...options })
 }
 
+async function openChat(page: Page, language: 'zh' | 'en' = 'zh') {
+  const english = language === 'en'
+  await page
+    .locator('nav button.active')
+    .filter({ hasText: english ? 'Workspace' : '工作台' })
+    .waitFor()
+  assert.ok(!new URL(page.url()).hash, 'The launch fragment must be removed before opening chat')
+  await page.getByRole('button', { name: english ? 'AI Chat' : 'AI 对话', exact: true }).click()
+}
+
 // Render the README from the model-enabled welcome state, using only built-in tools.
 async function checkWelcome(browser: Browser) {
+  let modelCalls = 0
   const service = await serve({
-    model: async () => assert.fail('Opening the home page must not call a model')
+    model: async () => {
+      modelCalls++
+      assert.fail('The welcome page and built-in checks must not call a model')
+    }
   })
   const page = await browser.newPage({ viewport: { width: 1440, height: 776 }, deviceScaleFactor: 2 })
   try {
     await page.goto(service.launchUrl)
+    await openChat(page)
     await page.getByText('模型对话', { exact: true }).waitFor({ timeout: 8000 })
     assert.equal(await page.locator('.approval-mode').count(), 0)
     assert.equal(new URL(page.url()).hash, '')
@@ -47,6 +62,48 @@ async function checkWelcome(browser: Browser) {
         caret: 'hide'
       })
     }
+    const draft = '草稿 · Keep this text'
+    await input.fill(draft)
+    const english = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/assistant/state') &&
+        response.request().headers()['accept-language'] === 'en'
+    )
+    await page.getByRole('button', { name: '切换到英文' }).click()
+    assert.ok((await english).ok())
+    const message = page.getByLabel('Message', { exact: true })
+    await message.waitFor()
+    assert.equal(await message.inputValue(), draft)
+    await page.getByText('Model chat', { exact: true }).waitFor()
+    await page
+      .locator('.starters button')
+      .filter({ hasText: /workspace/i })
+      .waitFor()
+    assert.doesNotMatch(await page.locator('.chat-catalog').innerText(), /\p{Script=Han}/u)
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('switch', { name: 'Action approval' }).waitFor()
+    await page.getByLabel('Filter logs').waitFor()
+    assert.ok(await page.locator('dialog .diagnostic').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await page.getByRole('button', { name: 'Sources', exact: true }).click()
+    await page.locator('.source-list strong').first().waitFor()
+    assert.doesNotMatch(await page.locator('dialog .diagnostic').innerText(), /\p{Script=Han}/u)
+    await page.keyboard.press('Escape')
+    assert.ok(await page.locator('.composer').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await page.reload()
+    await openChat(page, 'en')
+    await page
+      .locator('.starters button')
+      .filter({ hasText: /workspace/i })
+      .click()
+    await page.locator('.turn-meta').waitFor()
+    const reply = await page.locator('.reply').innerText()
+    assert.match(reply, /[A-Za-z]/)
+    assert.doesNotMatch(reply, /\p{Script=Han}/u)
+    assert.equal(modelCalls, 0)
+    await page.getByRole('button', { name: 'Switch to Chinese' }).click()
+    await page.getByText('模型对话', { exact: true }).waitFor()
+    assert.match(await page.locator('.question').innerText(), /workspace/i)
   } finally {
     await page.close()
     await service.close()
@@ -87,6 +144,7 @@ async function main() {
       await reader.close()
     }
     await page.goto(workspace.launchUrl)
+    await openChat(page)
     await page.locator('.starters button').first().waitFor()
     assert.equal(new URL(page.url()).hash, '')
     assert.equal(await page.locator('.chat-catalog button').count(), 3)
@@ -122,6 +180,7 @@ async function main() {
     assert.equal(await page.locator('header .theme-toggle').count(), 1)
     await click('AI 对话')
     await page.reload()
+    await openChat(page)
     await page.locator('.ink .chat-welcome').waitFor()
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 780 })
@@ -139,6 +198,7 @@ async function main() {
     await click('关闭')
     await page.setViewportSize(desktop)
     await page.reload()
+    await openChat(page)
     await page.locator('.turn-meta').waitFor()
     assert.equal(workspace.monitor.tasks.size, 2)
   } finally {
@@ -168,6 +228,7 @@ async function main() {
   })
   try {
     await page.goto(controlled.launchUrl)
+    await openChat(page)
     const approval = page.getByRole('switch', { name: '操作审批' })
     const mode = page.locator('.approval-mode')
     await mode.filter({ hasText: '可直接执行' }).waitFor()
@@ -231,9 +292,16 @@ async function main() {
     assert.equal(count, 0)
     assert.ok(await input.isDisabled())
     await page.reload()
+    await openChat(page)
     await page.locator('.approval').waitFor()
     await mode.filter({ hasText: '需审批' }).waitFor()
     await capture('build/chat-approve')
+    await click('切换到英文')
+    await page.getByRole('button', { name: 'Approve', exact: true }).waitFor()
+    await mode.filter({ hasText: 'Approval required' }).waitFor()
+    await page.getByText('项目 · web', { exact: true }).waitFor()
+    assert.equal(count, 0)
+    await click('Switch to Chinese')
     await click('批准')
     await page.getByText('已标记', { exact: true }).waitFor()
     assert.equal(count, 1)
@@ -271,6 +339,7 @@ async function main() {
   const rehearsal = await serve({ plugin: { tools: [write], levels: ['read', 'write'], dryRun: true } })
   try {
     await page.goto(rehearsal.launchUrl)
+    await openChat(page)
     await page.getByText('演练中，不调用工具', { exact: true }).waitFor()
     assert.equal(await page.getByText(/可直接执行/).count(), 0)
     await click('设置')
@@ -314,6 +383,7 @@ async function main() {
   const waiting = await serve({ plugin: { tools: [poll], flows: [flow] } })
   try {
     await page.goto(waiting.launchUrl)
+    await openChat(page)
     await input.fill('/wait_for_ready')
     await input.press('Enter')
     const progress = page.locator('.chat-steps').getByText(/已检查 [0-9]+ 次/)

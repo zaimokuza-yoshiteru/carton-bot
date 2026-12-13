@@ -1,33 +1,32 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import {
+  actionOptions,
+  checkDisplayNames,
+  mergeDisplay,
+  toolDisplay,
+  validGroup,
+  validRole,
+  type ActionDisplay,
+  type RegisteredTool
+} from '../executor/display'
 
 export const root = join(__dirname, '../..')
 export const defaultHome = join(homedir(), '.carton-bot')
 const sample = join(root, 'integrations/registry.json')
-const roleIds = new Set([
-  'inbox',
-  'insight',
-  'library',
-  'engineering',
-  'observe',
-  'platform',
-  'batch',
-  'release',
-  'quality',
-  'data'
-])
 
 export type Source = { id: string; name: string; intervalSeconds?: number }
-export type Tool = {
-  id: string
-  name: string
-  role: string
-  group?: string
-  actions: [string, string, number][]
-}
+export type Tool = RegisteredTool
 export type RegistryInput = { v: 1; sources: Source[]; tools: Tool[] }
-export type Operation = { nodeId: string; name: string; stage: number; tool: string }
+export type Operation = {
+  nodeId: string
+  name: string
+  stage: number
+  tool: string
+  role: string
+  display?: ActionDisplay
+}
 export type Registry = {
   sources: Map<string, Source>
   tools: Tool[]
@@ -58,7 +57,6 @@ function parseLayers(layers: RegistryLayer[]): Registry {
   const sources = new Map<string, Source>()
   const operations = new Map<string, Operation>()
   const isolated = new Set<string>()
-  const toolNames = new Set<string>()
   const tools = new Map<string, Tool>()
   for (const { origin, data: layer } of layers) {
     if (!isRecord(layer) || layer.v !== 1 || !Array.isArray(layer.sources) || !Array.isArray(layer.tools)) {
@@ -92,11 +90,11 @@ function parseLayers(layers: RegistryLayer[]): Registry {
       if (origin === 'standalone' || origin === 'template') isolated.add(id)
       if (
         !short(name) ||
-        !short(role) ||
-        !roleIds.has(role) ||
+        !validRole(role) ||
         !Array.isArray(tool.actions) ||
         !tool.actions.length ||
-        (group !== undefined && (!short(group) || !group.split('/').every(short)))
+        (group !== undefined && !validGroup(group)) ||
+        Object.keys(tool).some((key) => !['id', 'name', 'role', 'group', 'actions', 'display'].includes(key))
       )
         throw Error('工具声明无效 ' + id)
       let target = tools.get(id)
@@ -104,24 +102,33 @@ function parseLayers(layers: RegistryLayer[]): Registry {
         if (target.name !== name || target.role !== role || target.group !== group)
           throw Error('工具 ID 重复 ' + id + '，各层的名称、岗位和分组须一致')
       } else {
-        const key = role + '/' + name.trim().toLowerCase()
-        if (toolNames.has(key)) throw Error('组内工具名称重复 ' + id)
-        toolNames.add(key)
         target = { id, name, role, group, actions: [] }
         tools.set(id, target)
       }
+      if (tool.display !== undefined) mergeDisplay(target, toolDisplay(tool.display, id))
       for (const action of tool.actions) {
-        if (!Array.isArray(action) || action.length !== 3) throw Error('操作必须使用 [id, name, stage] ' + id)
+        if (!Array.isArray(action) || (action.length !== 3 && action.length !== 4))
+          throw Error('操作必须使用 [id, name, stage] 或 [id, name, stage, options] ' + id)
         const [actionId, title, stage] = action
         if (!validId(actionId) || !short(title) || !Number.isInteger(stage) || stage < 0 || stage > 6)
           throw Error('操作声明无效 ' + id)
         const op = id + '.' + actionId
         if (operations.has(op)) throw Error('操作 ID 重复 ' + op)
-        operations.set(op, { nodeId: id, name: title, stage, tool: name })
-        target.actions.push([actionId, title, stage])
+        const options = action.length === 4 ? actionOptions(action[3], op) : undefined
+        const operation: Operation = {
+          nodeId: id,
+          name: title,
+          stage,
+          tool: name,
+          role: options?.role ?? role
+        }
+        if (options?.display) operation.display = options.display
+        operations.set(op, operation)
+        target.actions.push(options ? [actionId, title, stage, options] : [actionId, title, stage])
       }
     }
   }
+  checkDisplayNames(tools.values())
   return { sources, operations, tools: [...tools.values()] }
 }
 

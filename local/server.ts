@@ -12,7 +12,7 @@ export interface Extension {
   registry: unknown
   teamRegistry?: unknown
   attach?(monitor: Monitor): void
-  handle(path: string, input: unknown, monitor: Monitor): Promise<unknown>
+  handle(path: string, input: unknown, monitor: Monitor, language: 'zh' | 'en'): Promise<unknown>
   close?(): void | Promise<void>
 }
 
@@ -110,7 +110,8 @@ export async function start({
         if (request.headers.authorization !== 'Bearer ' + access) throw new InputError('INVALID_TOKEN', 401)
         const input = await body(request)
         if (closing) throw new InputError('SERVICE_CLOSING', 503)
-        return send(200, await extension.handle(path, input, monitor))
+        const language = /^en(?:[-,;]|$)/i.test(request.headers['accept-language'] ?? '') ? 'en' : 'zh'
+        return send(200, await extension.handle(path, input, monitor, language))
       }
       if (
         request.method === 'POST' &&

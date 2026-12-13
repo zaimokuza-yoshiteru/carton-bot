@@ -37,7 +37,7 @@ export const stageIcons = ['collector', 'read', 'analysis', 'approval', 'tool', 
 
 export function Icon({ id, size = 30 }: { id: string; size?: number }) {
   const name = connectors.find((item) => item.id === id)?.icon ?? id
-  const Generic = glyphs[name] ?? Boxes
+  const Generic = Object.hasOwn(glyphs, name) ? glyphs[name] : Boxes
   const logos: Record<string, React.ReactNode> = {
     teams: (
       <>
@@ -93,7 +93,7 @@ export function Icon({ id, size = 30 }: { id: string; size?: number }) {
       </>
     )
   }
-  if (logos[name])
+  if (Object.hasOwn(logos, name))
     return (
       <svg width={size} height={size} viewBox="0 0 38 38" aria-hidden="true">
         {logos[name]}

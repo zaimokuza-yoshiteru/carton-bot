@@ -17,7 +17,7 @@ export function writePublicTeam(destination: string) {
 
 // Both packages distribute only reviewed files, never a private registry or a whole build tree.
 export function runtimeFiles() {
-  const sampleHash = 'c607ef987a6dc376a3db8f9314846d57c955eb5f9fe7b8d1260fa1caf2aaf7d0'
+  const sampleHash = '7ef937cf40a183f4eabd41d7c7567b3b99ebbb520394119f40d8808e31677391'
   const sample = readFileSync(join(root, registry), 'utf8').replaceAll('\r', '')
   if (sha256(sample) !== sampleHash)
     throw Error('默认注册表已修改。请检查是否有自定义配置，并恢复公开样例后打包。')
@@ -29,6 +29,7 @@ export function runtimeFiles() {
     'local/server',
     'executor/index',
     'executor/definitions',
+    'executor/display',
     'executor/store',
     'workspace/start',
     'workspace/assistant',
@@ -37,6 +38,15 @@ export function runtimeFiles() {
     'workspace/team',
     'workspace/command-model',
     'workspace/contracts',
+    'src/locales/en/service',
+    'src/locales/zh/service',
+    'src/i18n',
+    'src/locales/zh/core',
+    'src/locales/en/core',
+    'src/locales/zh/examples',
+    'src/locales/en/examples',
+    'src/core/examples',
+    'src/core/focus',
     'src/core/catalog',
     'src/core/health',
     'src/core/playback',

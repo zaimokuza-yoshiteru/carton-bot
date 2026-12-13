@@ -1,3 +1,6 @@
+import type { Locale } from '../src/i18n'
+import zh from '../src/locales/zh/service'
+import en from '../src/locales/en/service'
 import { z } from 'zod'
 import type { Capability } from '../executor'
 import type { Turn } from './contracts'
@@ -117,26 +120,33 @@ export function configuredModel(
   }
 }
 
-const shortcuts: Record<string, string> = {
-  检查接入状态: 'source_status',
-  查看最近失败: 'recent_failures',
-  运行工作台巡检: 'workspace_check'
-}
+const builtin = ['source_status', 'recent_failures', 'workspace_check'] as const
+const shortcuts = Object.fromEntries(
+  builtin.flatMap((name) => [
+    [zh[name], name],
+    [en[name], name]
+  ])
+)
 
-function offline(question: string, catalog: Capability[]): Plan {
+function offline(question: string, catalog: Capability[], language: Locale): Plan {
+  const words = language === 'en' ? en : zh
   const allowed = new Set(catalog.map((item) => item.name))
-  const options = Object.keys(shortcuts).filter((title) => allowed.has(shortcuts[title]))
-  if (allowed.has('workspace_check') && /(巡检|体检)/.test(question))
+  const options = builtin.filter((name) => allowed.has(name)).map((name) => words[name])
+  if (allowed.has('workspace_check') && /(巡检|体检|workspace check|check workspace)/i.test(question))
     return { type: 'flow', name: 'workspace_check', args: {} }
-  if (allowed.has('recent_failures') && /(错误|异常|失败|告警)/.test(question))
+  if (
+    allowed.has('recent_failures') &&
+    /(错误|异常|失败|告警|\b(?:failures?|errors?|warnings?)\b)/i.test(question)
+  )
     return { type: 'tool', name: 'recent_failures', args: {} }
-  if (allowed.has('source_status') && /(接入|健康|采集|来源|心跳)/.test(question))
+  if (
+    allowed.has('source_status') &&
+    /(接入|健康|采集|来源|心跳|\b(?:sources?|connections?|heartbeat|health)\b)/i.test(question)
+  )
     return { type: 'tool', name: 'source_status', args: {} }
   return {
     type: 'clarify',
-    question: options.length
-      ? '当前为本机指令模式，请选择要运行的操作。接入模型后可用自然语言选择更多流程。'
-      : '当前没有获授权的快捷项，请查看可用能力或检查工作台授权。',
+    question: options.length ? words.offline : words.unavailable,
     options
   }
 }
@@ -151,7 +161,8 @@ export async function plan(
   catalog: Capability[],
   validate: (plan: Extract<Plan, { name: string }>) => boolean,
   model?: Model,
-  stop?: AbortSignal
+  stop?: AbortSignal,
+  language: Locale = 'zh'
 ): Promise<Plan> {
   const direct = command.exec(question)
   if (!direct && question.startsWith('/')) throw Error('INVALID_ARGUMENTS')
@@ -167,7 +178,7 @@ export async function plan(
     }
     throw Error('INVALID_ARGUMENTS')
   }
-  if (!model) return offline(question, catalog)
+  if (!model) return offline(question, catalog, language)
   // Don't forward plugin output, confirmation details or local command arguments as model history.
   const history = turns
     .filter((t) => !t.action && (t.code === 'AI_ANSWER' || t.code === 'AI_CLARIFY'))

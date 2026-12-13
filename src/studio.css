@@ -18,6 +18,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.matrix-legend {
+  flex-wrap: wrap;
+}
+.matrix-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .matrix .cell {
   min-width: 0;
   height: auto;
@@ -29,6 +37,14 @@
 }
 .crew-tabs button {
   overflow-wrap: anywhere;
+}
+.desk-nav {
+  flex-wrap: wrap;
+}
+.tree-role {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
 }
 dialog.wide:has(.studio) {
   width: min(1000px, 95vw);
@@ -204,6 +220,24 @@ dialog.wide:has(.studio) {
   width: 17px;
   height: 17px;
 }
+.studio .linked-tool {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.linked-tool span {
+  color: var(--muted);
+}
+.linked-tool small {
+  color: var(--accent);
+}
 .kit-heading {
   border-top: 1px solid var(--border);
   padding: 18px 0 10px;
@@ -276,6 +310,7 @@ dialog.wide:has(.studio) {
 }
 .studio-footer strong,
 .studio-footer small {
+  overflow-wrap: anywhere;
   margin-right: auto;
   color: var(--quiet);
   font-size: 12px;
@@ -364,6 +399,9 @@ dialog.wide:has(.studio) {
     gap: 9px;
     flex-wrap: wrap;
   }
+  .profile-head label {
+    min-width: 126px;
+  }
   .portrait {
     width: 63px;
     height: 63px;
@@ -439,5 +477,18 @@ dialog.wide:has(.studio) {
   }
   .modal:has(.studio) h2 {
     font-size: 17px;
+  }
+}
+@media (max-width: 420px) {
+  .config-files:lang(en) {
+    position: static;
+    padding: 6px 14px;
+    justify-content: flex-end;
+  }
+  .desk .crew-tabs:lang(en) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .desk-nav button {
+    flex-grow: 1;
   }
 }

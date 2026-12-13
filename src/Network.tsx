@@ -14,7 +14,7 @@ import {
   Upload,
   Settings2
 } from 'lucide-react'
-import { connectors, roleIds, toolsFor, roles, stages, type Role } from './core/catalog'
+import { connectors, roleIds, toolCount, toolsFor, roles, stages, type Role } from './core/catalog'
 import { last, taskLabel, active, type Status, type Task } from './core/runtime'
 import { Grok } from './avatars/Grok'
 import { Icon, stageIcons } from './icons'
@@ -26,6 +26,11 @@ import { owner, pathFor, previewTools, signal, traffic, workload } from './core/
 import { read, save } from './client'
 import { groupKey, idle, monitoring } from './monitor'
 import { playback, type Playback } from './core/playback'
+import { messages } from './i18n'
+import zh from './locales/zh/network'
+import en from './locales/en/network'
+
+const t = messages(zh, en)
 
 type Point = [number, number]
 type Props = {
@@ -69,7 +74,35 @@ const narrowStages: Point[] = [
 ]
 const limit = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const coords = (point: Point) => 'translate(' + point.join(' ') + ')'
-const actions = ['消息采集', '上下文构建', '智能分析', '等待确认', '执行工具', '结果核验', '反馈归档']
+const actions = [
+  'collecting',
+  'buildingContext',
+  'analyzing',
+  'awaitingApproval',
+  'runningTool',
+  'verifying',
+  'archiving'
+] as const
+
+const traceCount = (count: number) => t(count === 1 ? 'trace' : 'traces', { count })
+const roleCount = (role: Role) => {
+  const count = toolCount(toolsFor(role))
+  return t(count === 1 ? 'oneTool' : 'tools', { count })
+}
+
+// SVG labels have fixed space. Count wide characters twice and keep the full name in <title>.
+const units = (text: string) => text.replace(/[^\x00-\xff]/gu, 'xx').length
+function compact(text: string, max: number) {
+  if (units(text) <= max) return text
+  let remaining = max - 2
+  let result = ''
+  for (const character of text) {
+    remaining -= units(character)
+    if (remaining < 0) break
+    result += character
+  }
+  return result.trimEnd() + '…'
+}
 
 const seating: Role[] = [
   'library',
@@ -141,7 +174,7 @@ function workspace(
       ]
       nodes.push({
         id: more ? 'more:' + role : tool.id,
-        name: more ? '另有 ' + (activeTools.length - 1) + ' 个工具' : tool.name,
+        name: more ? t('moreTools', { count: activeTools.length - 1 }) : tool.name,
         point,
         role,
         adjacent: visible.length > 1,
@@ -354,19 +387,19 @@ export default function Network({
   const parallel =
     (!system || !task.id) && activeJobs.length > 0 && (activeJobs.length > 1 || !active(selectedTask))
   const status = !liveTasks.length
-    ? '等待接入'
+    ? t('awaitingSource')
     : paused
-      ? '已暂停'
+      ? t('paused')
       : showingStep
-        ? '回放 · ' + actions[task.steps[current.index].stage]
+        ? t('replayingAction', { action: t(actions[task.steps[current.index].stage]) })
         : !activeJobs.length && frame?.replaying
-          ? '步骤回放'
+          ? t('stepReplay')
           : parallel || !task.id
             ? workload(activeJobs)
             : current.status === 'running'
-              ? actions[task.steps[current.index].stage]
+              ? t(actions[task.steps[current.index].stage])
               : taskLabel(task)
-  const statusWidth = status.length > 7 ? (narrow ? 162 : 188) : 116
+  const statusWidth = limit(units(status) * 9 + 44, 116, narrow ? 162 : 188)
   const moving = parallel
     ? activeJobs.some((item) => last(item).status === 'running')
     : current.status === 'running'
@@ -466,17 +499,17 @@ export default function Network({
         <div className="switch">
           <button aria-pressed={!system} onClick={() => changeView(false)}>
             <NetworkIcon />
-            工作网络
+            {t('network')}
           </button>
           <button aria-pressed={system} onClick={() => changeView(true)}>
             <Blocks />
-            运行架构
+            {t('architecture')}
           </button>
         </div>
         <div className="map-actions">
           <button
             className="picker"
-            aria-label="切换角色"
+            aria-label={t('switchAvatar')}
             aria-expanded={pick}
             onClick={() => {
               setPick(!pick)
@@ -498,8 +531,8 @@ export default function Network({
         {pick && (
           <div className="avatars pop">
             <div className="row">
-              <strong>切换角色</strong>
-              <button className="square" aria-label="关闭角色选择" onClick={() => setPick(false)}>
+              <strong>{t('switchAvatar')}</strong>
+              <button className="square" aria-label={t('closeAvatars')} onClick={() => setPick(false)}>
                 <X />
               </button>
             </div>
@@ -507,7 +540,7 @@ export default function Network({
               <span className="character">
                 <Grok />
               </span>
-              墨球
+              {t('inkball')}
               {!pet && <Check />}
             </button>
             <div className="pet-option">
@@ -531,14 +564,15 @@ export default function Network({
                   </span>
                 )}
                 <span>
-                  DSH Pet<small>{clips.idle ? '本地动画' : '导入本地素材'}</small>
+                  {t('petName')}
+                  <small>{clips.idle ? t('localAnimation') : t('importMedia')}</small>
                 </span>
                 {pet && <Check />}
               </button>
               {clips.idle && (
                 <button
                   className="square"
-                  aria-label="配置 DSH Pet"
+                  aria-label={t('configurePet')}
                   onClick={() => {
                     setPick(false)
                     setConfigurePet(true)
@@ -554,9 +588,10 @@ export default function Network({
           <div className="pop group-pop">
             <div className="row">
               <strong>
-                {shared.aggregate ? roles[shared.role!].title : shared.name} · {sharedTasks.length} 条轨迹
+                {shared.aggregate ? roles[shared.role!].title : shared.name} ·{' '}
+                {traceCount(sharedTasks.length)}
               </strong>
-              <button className="square" aria-label="关闭任务列表" onClick={() => setExpanded('')}>
+              <button className="square" aria-label={t('closeTasks')} onClick={() => setExpanded('')}>
                 <X />
               </button>
             </div>
@@ -575,7 +610,7 @@ export default function Network({
         ref={drawing}
         className="drawing"
         viewBox={'0 0 ' + width + ' ' + height}
-        aria-label="任务网络，可拖动节点与画布"
+        aria-label={t('dragNetwork')}
         onPointerDown={(event) => start(event)}
         onPointerMove={move}
         onPointerUp={end}
@@ -634,16 +669,17 @@ export default function Network({
             const running = members.some((item) => last(item).status === 'running')
             const [px, py] = position(node.id)
             const size = narrow ? 84 : 80
-            const longName = node.name.replace(/[^\x00-\xff]/g, 'xx').length > 14
+            const workerLabel =
+              node.role === hoverRole && node.role ? roleCount(node.role) : compact(node.name, 13)
             const caption =
               members.length > 1
                 ? members.every(active)
                   ? workload(members)
-                  : members.length + ' 条轨迹'
+                  : traceCount(members.length)
                 : member
                   ? last(member).title
                   : ''
-            const label = longName ? Array.from(node.name).slice(0, 6).join('') + '…' : node.name
+            const label = compact(node.name, system ? 17 : 14)
             function choose() {
               if (members.length > 1) {
                 setExpanded(expanded === node.id ? '' : node.id)
@@ -684,9 +720,8 @@ export default function Network({
                   <title>
                     {node.name} ·{' '}
                     {node.worker && node.role
-                      ? toolsFor(node.role).length + ' 个工具，点击展开岗位'
-                      : '点击查看能力'}
-                    ，拖动调整位置
+                      ? t('openRole', { tools: roleCount(node.role) })
+                      : t(system ? 'openStage' : 'openCapabilities')}
                   </title>
                   {node.worker && node.role ? (
                     <>
@@ -703,12 +738,14 @@ export default function Network({
                         className={node.role === hoverRole ? 'worker-tag show-count' : 'worker-tag'}
                       >
                         <rect x="-53" y="-14" width="106" height="28" rx="14" />
-                        <text y="6">
-                          {node.role === hoverRole
-                            ? toolsFor(node.role).length + ' 个工具'
-                            : node.name.length > 5
-                              ? node.name.slice(0, 4) + '…'
-                              : node.name}
+                        <text
+                          y="6"
+                          textLength={
+                            units(workerLabel) > 9 ? (node.role === hoverRole ? 74 : 90) : undefined
+                          }
+                          lengthAdjust="spacingAndGlyphs"
+                        >
+                          {workerLabel}
                         </text>
                         <path d="M39 -4l4 4-4 4" />
                       </g>
@@ -723,7 +760,7 @@ export default function Network({
                         className="tool-name"
                         x="-37"
                         y="6"
-                        textLength={label.replace(/[^\x00-\xff]/g, 'xx').length > 9 ? 88 : undefined}
+                        textLength={units(label) > 9 ? 88 : undefined}
                         lengthAdjust="spacingAndGlyphs"
                       >
                         {label}
@@ -732,9 +769,7 @@ export default function Network({
                       {busy && !node.adjacent && !narrow && (
                         <text className="activity-caption" y="40">
                           <title>{caption}</title>
-                          {Array.from(caption).length > 11
-                            ? Array.from(caption).slice(0, 10).join('') + '…'
-                            : caption}
+                          {compact(caption, 20)}
                         </text>
                       )}
                     </>
@@ -748,7 +783,7 @@ export default function Network({
                         className="tool-name"
                         x="-41"
                         y="6"
-                        textLength={label.length > 10 ? 98 : undefined}
+                        textLength={units(label) > 10 ? 98 : undefined}
                         lengthAdjust="spacingAndGlyphs"
                       >
                         {label}
@@ -767,8 +802,7 @@ export default function Network({
                     aria-label={
                       (node.aggregate ? roles[node.role!].title : node.name) +
                       ' · ' +
-                      members.length +
-                      ' 条轨迹'
+                      traceCount(members.length)
                     }
                     transform={coords([
                       narrow && !system ? (px < center[0] ? -49 : 49) : px < center[0] ? -45 : 45,
@@ -788,9 +822,15 @@ export default function Network({
                   >
                     <title>{members.map((item) => item.id + ' · ' + last(item).title).join(' / ')}</title>
                     <rect x="-36" y="-12" width="72" height="24" rx="12" />
-                    <text y="5">
+                    <text
+                      y="5"
+                      textLength={
+                        members.length > 1 && units(traceCount(members.length)) > 7 ? 60 : undefined
+                      }
+                      lengthAdjust="spacingAndGlyphs"
+                    >
                       {members.length > 1
-                        ? members.length + ' 条轨迹'
+                        ? traceCount(members.length)
                         : tagPrefix[last(member).status] + member.number}
                     </text>
                   </g>
@@ -834,7 +874,13 @@ export default function Network({
                   style={{ animationDelay: -index * 0.32 + 's' }}
                 />
               ))}
-              <text x="12" y="6" style={narrow && statusWidth > 116 ? { fontSize: 14 } : undefined}>
+              <text
+                x="12"
+                y="6"
+                textLength={units(status) * 9 > statusWidth - 44 ? statusWidth - 44 : undefined}
+                lengthAdjust="spacingAndGlyphs"
+                style={narrow && statusWidth > 116 ? { fontSize: 14 } : undefined}
+              >
                 {status}
               </text>
             </g>
@@ -843,7 +889,7 @@ export default function Network({
               className="focus-ring"
               role="button"
               tabIndex={0}
-              aria-label="与调度角色互动"
+              aria-label={t('playWithAvatar')}
               onClick={() => setSpin((value) => value + 1)}
               onPointerDown={(event) => {
                 event.preventDefault()
@@ -860,7 +906,7 @@ export default function Network({
         </g>
       </svg>
       {configurePet && (
-        <Modal title="DSH Pet 动画" close={() => setConfigurePet(false)}>
+        <Modal title={t('petAnimation')} close={() => setConfigurePet(false)}>
           <PetSetup
             clips={clips}
             close={() => setConfigurePet(false)}
@@ -875,7 +921,7 @@ export default function Network({
       {!system && pageCount > 1 && (
         <div className="group-pages">
           <button
-            aria-label="上一页分组"
+            aria-label={t('previousGroups')}
             disabled={!page}
             onClick={() => {
               setBank(page - 1)
@@ -887,21 +933,19 @@ export default function Network({
           {focusedRole && focusedPage !== page ? (
             <button
               className="find-job"
-              title="返回当前任务所在分组"
+              title={t('locateGroup')}
               onClick={() => {
                 setBank(focusedPage)
                 fit()
               }}
             >
-              定位任务
+              {t('locateTask')}
             </button>
           ) : (
-            <>
-              分组 {page + 1} / {pageCount}
-            </>
+            <>{t('groupPage', { page: page + 1, total: pageCount })}</>
           )}
           <button
-            aria-label="下一页分组"
+            aria-label={t('nextGroups')}
             disabled={page === pageCount - 1}
             onClick={() => {
               setBank(page + 1)
@@ -914,20 +958,20 @@ export default function Network({
       )}
       <div className="mapfoot">
         <div className="zoom">
-          <button aria-label="缩小" onClick={() => setZoom(Math.max(0.6, zoom - 0.1))}>
+          <button aria-label={t('zoomOut')} onClick={() => setZoom(Math.max(0.6, zoom - 0.1))}>
             <Minus />
           </button>
-          <button title="缩放至 100%" onClick={fit}>
+          <button title={t('resetZoom')} onClick={fit}>
             {Math.round(zoom * 100)}%
           </button>
-          <button aria-label="放大" onClick={() => setZoom(Math.min(2, zoom + 0.1))}>
+          <button aria-label={t('zoomIn')} onClick={() => setZoom(Math.min(2, zoom + 0.1))}>
             <Plus />
           </button>
-          <button aria-label="居中画布" onClick={fit}>
+          <button aria-label={t('center')} onClick={fit}>
             <Focus />
           </button>
           <button
-            aria-label="重置节点布局"
+            aria-label={t('resetLayout')}
             onClick={() => {
               fit()
               setSaved({})
@@ -938,9 +982,7 @@ export default function Network({
           </button>
         </div>
         <div className="map-index">
-          {system
-            ? '07  /  运行阶段'
-            : '01 调度　/　' + order.length + ' 分组　/　' + connectors.length + ' 工具'}
+          {system ? t('stageCount') : t('mapSummary', { groups: order.length, tools: toolCount(connectors) })}
         </div>
       </div>
     </section>

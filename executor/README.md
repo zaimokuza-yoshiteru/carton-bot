@@ -72,6 +72,31 @@ void example()
 
 独立项目自行提供 `report(step)`，并在接收端载入 `executor.registry()` 返回的 v1 清单。默认每次轮询都向 `report` 交付开始和结果事件。
 
+## 多岗位和中英文展示
+
+同一工具的读取与反馈可以分属不同岗位。下例中工具位于 `inbox`，发送操作显示在 `feedback`。两处共享工具 ID `messages`，事件仍使用 `messages.reply` 和阶段 6。
+
+```ts
+const carton = {
+  tool: 'messages',
+  label: '消息',
+  role: 'inbox',
+  group: '会话',
+  display: {
+    zh: { name: '消息', group: '会话', description: '读取消息和发送回复' },
+    en: { name: 'Messages', group: 'Chats', description: 'Read messages and send replies' }
+  },
+  action: 'reply',
+  stage: 6,
+  actionRole: 'feedback',
+  actionDisplay: { zh: '发送回复', en: 'Send reply' }
+} as const
+```
+
+`actionRole` 缺省时沿用工具的 `role`。省略 `actionRole` 和 `actionDisplay` 时，清单保留原来的三元组。填写后，第四项包含相应的 `role` 和 `display`。阶段编号独立于岗位。翻译仅影响界面，工具包仍按原始 `group` 分组，模型能力目录继续使用工具定义的标题、说明和输入约束。
+
+翻译可以分散在多个操作和注册层中，同一工具的同一语言、同一字段必须一致。每种语言独立回退到原文，同一岗位下工具不能重名。名称和工具包路径限 64 个字符，工具说明限 256 个字符。
+
 ## 等待进度
 
 工作台启用了执行器的可选回调 `onWait({ traceId, eventId, polls, elapsedMs })`。此时每个等待步骤只通过 `report` 发送首次开始、首次条件未满足和最终结果，序号可能跳跃。每次轮询照常写入 SQLite 审计。

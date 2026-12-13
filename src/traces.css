@@ -50,8 +50,16 @@
   margin-top: 5px;
 }
 .trace-body strong,
-.trace-body small {
+.trace-body small,
+.history button > div,
+.confirmation {
   overflow-wrap: anywhere;
+}
+.history {
+  grid-template-columns: minmax(0, 1fr);
+}
+.detail > .row {
+  flex-wrap: wrap;
 }
 .trace-body time,
 .marker {

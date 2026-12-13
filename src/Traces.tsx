@@ -11,12 +11,17 @@ import {
   X
 } from 'lucide-react'
 import { bridge } from './client'
-import { names, roleByNode, roles } from './core/catalog'
+import { names, nodeFor, roleByNode, roles } from './core/catalog'
 import { last, type Task } from './core/runtime'
 import { repo, revision } from './core/scenarios'
 import { signal } from './core/traffic'
 import { hasAssistant, monitoring } from './monitor'
 import { Badge, time, waitLabel } from './panels'
+import { messages } from './i18n'
+import zh from './locales/zh/network'
+import en from './locales/en/network'
+
+const t = messages(zh, en)
 
 function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paused: boolean }) {
   const event = last(task)
@@ -27,10 +32,11 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
   return (
     <>
       <div className="trace-steps">
-        {task.truncated && <small>仅显示最近 24 个步骤</small>}
+        {task.truncated && <small>{t('recentSteps')}</small>}
         {task.events.map((item, index) => {
           const current = index === task.events.length - 1
-          const role = roleByNode.get(item.nodeId)
+          const node = nodeFor(item)
+          const role = roleByNode.get(node)
           return (
             <div
               key={item.eventId}
@@ -55,7 +61,7 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
                   <strong>{item.title}</strong>
                   <time>{time(item.timestamp)}</time>
                 </div>
-                <small>{role ? roles[role].title + '  /  ' + names.get(item.nodeId) : '本地调度'}</small>
+                <small>{role ? roles[role].title + '  /  ' + names.get(node) : t('localDispatcher')}</small>
                 {(monitoring || item.status !== 'waiting') && (
                   <p title={item.summary}>
                     {item.status === 'waiting' && item.wait ? waitLabel(item.wait) : item.summary}
@@ -69,15 +75,15 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
       {monitoring && event.status === 'waiting' && (
         <p className="readonly-note">
           {event.summary.startsWith('CONFIRM_REQUIRED') && hasAssistant
-            ? '请返回发起操作的对话，在确认卡上批准或拒绝。'
-            : '等待执行器更新状态。'}
+            ? t('respondInChat')
+            : t('awaitingExecutor')}
         </p>
       )}
       {!monitoring && event.status === 'waiting' && (
         <div className="confirmation">
           <strong>
             <ShieldCheck />
-            {task.confirmation?.title ?? '确认模拟批准 PR #' + task.number + '？'}
+            {task.confirmation?.title ?? t('confirmPullRequest', { number: task.number })}
           </strong>
           <p>
             {task.confirmation?.scope ?? (
@@ -89,11 +95,11 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
           {!readOnly && (
             <div className="buttons">
               <button disabled={!allowed} onClick={() => act('reject')}>
-                拒绝
+                {t('reject')}
               </button>
               <button disabled={!allowed} className="primary" onClick={() => act('accept')}>
                 <Check />
-                {task.confirmation ? '确认模拟' : '确认批准'}
+                {task.confirmation ? t('confirmSimulation') : t('approve')}
               </button>
             </div>
           )}
@@ -103,10 +109,10 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
         <button disabled={!allowed} className="retry" onClick={() => act('retry')}>
           <RotateCcw />
           {task.scenario === 'reply'
-            ? '仅重试回复'
+            ? t('retryReply')
             : task.scenario === 'offline'
-              ? '模拟重新连接'
-              : '重试当前步骤'}
+              ? t('reconnect')
+              : t('retryStep')}
         </button>
       )}
     </>
@@ -128,10 +134,10 @@ function TraceLink({ task, inspect }: Pick<Props, 'inspect'> & { task: Task }) {
   return (
     <button
       className="trace-id"
-      title={'查看关联日志 · ' + task.traceId}
+      title={t('viewRelatedLogs', { id: task.traceId })}
       onClick={() => inspect(task.traceId)}
     >
-      日志 · {task.traceId}
+      {t('logsForTrace', { id: task.traceId })}
     </button>
   )
 }
@@ -153,7 +159,11 @@ function TraceGroup({
           <strong>{last(task).title}</strong>
           <Badge task={task} status={last(task).status} />
         </button>
-        <button className="square" aria-label={'取消选择 ' + task.id} onClick={() => remove(task.id)}>
+        <button
+          className="square"
+          aria-label={t('deselectTask', { id: task.id })}
+          onClick={() => remove(task.id)}
+        >
           <X />
         </button>
       </div>
@@ -181,16 +191,19 @@ export function Traces({ tasks, paused, readOnly, replay, inspect, remove, clear
     if (latest && follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
   }, [latest])
   return (
-    <section className="detail" aria-label="执行轨迹">
+    <section className="detail" aria-label={t('tracesTitle')}>
       <div className="row">
-        <h3>执行轨迹{multiple && <span>{tasks.length}</span>}</h3>
+        <h3>
+          {t('tracesTitle')}
+          {multiple && <span>{tasks.length}</span>}
+        </h3>
         {first && (
           <div className="inline">
             {!multiple && <code>{first.id}</code>}
             {!replay && (
-              <button className="filter clear-picks" onClick={clear} title="清空选择 (Esc)">
+              <button className="filter clear-picks" onClick={clear} title={t('clearSelectionHint')}>
                 <X />
-                {multiple ? '清空选择' : '取消选择'}
+                {multiple ? t('clearSelection') : t('deselect')}
               </button>
             )}
           </div>
@@ -199,8 +212,8 @@ export function Traces({ tasks, paused, readOnly, replay, inspect, remove, clear
       {!first ? (
         <div className="trace-placeholder">
           <ListChecks />
-          <strong>选择任务查看轨迹</strong>
-          <p>在队列或轨道中点选多个任务，再点一次即可取消。</p>
+          <strong>{t('tracePlaceholder')}</strong>
+          <p>{t('howToSelect')}</p>
         </div>
       ) : multiple ? (
         <div className="trace-groups" ref={scroll}>

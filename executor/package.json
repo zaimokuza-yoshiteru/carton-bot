@@ -17,6 +17,8 @@
     "index.d.ts",
     "definitions.js",
     "definitions.d.ts",
+    "display.js",
+    "display.d.ts",
     "store.js",
     "store.d.ts"
   ],

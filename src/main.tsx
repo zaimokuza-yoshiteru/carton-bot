@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Languages,
   MessagesSquare,
   Moon,
   Sun,
@@ -24,6 +25,8 @@ import {
 import { cadence, demoFrames, owner, signal, pathFor } from './core/traffic'
 import {
   names,
+  nodeFor,
+  translateGroups,
   roleByNode,
   roles,
   stages,
@@ -56,8 +59,15 @@ import { chatLanding, useConversation } from './assistant'
 import './chat.css'
 import './traces.css'
 import './controls.css'
+import './languages.css'
+import { locale, setLocale, messages } from './i18n'
+import zh from './locales/zh/app'
+import en from './locales/en/app'
+import { displayTask } from './core/presentation'
 
-type Panel = '设置' | '实验室' | '任务历史' | '能力中心'
+const t = messages(zh, en)
+
+type Panel = 'settings' | 'lab' | 'history' | 'directory'
 type Replay = { original: Task; index: number; playing: boolean }
 
 function useRevealSelected(selected: ReadonlySet<string>) {
@@ -89,18 +99,20 @@ function Tracks({
   return (
     <div className="tracks">
       <div className="track-heading">
-        <span>任务</span>
-        {stages.map((stage) => (
-          <span key={stage}>{stage}</span>
+        <span>{t('task')}</span>
+        {stages.map((stage, index) => (
+          <span key={stage} title={stage} data-stage={index + 1}>
+            {stage}
+          </span>
         ))}
-        <span>当前步骤</span>
+        <span>{t('currentStep')}</span>
       </div>
       <div className="track-list" ref={scroll}>
         {visible.map((item) => {
           const event = last(item)
           const current = item.steps[event.index].stage
           const reached = new Map(
-            item.events.map((trace) => [item.steps[trace.index].stage, roleByNode.get(trace.nodeId)])
+            item.events.map((trace) => [item.steps[trace.index].stage, roleByNode.get(nodeFor(trace))])
           )
           const path = new Set(item.steps.map((step) => step.stage))
           return (
@@ -187,7 +199,8 @@ function Feed({
               }}
             >
               <Activity />
-              任务轨道<span>{tasks.filter((task) => active(task) || selected.has(task.id)).length}</span>
+              {t('tracks')}
+              <span>{tasks.filter((task) => active(task) || selected.has(task.id)).length}</span>
             </button>
           )}
           <button
@@ -197,7 +210,7 @@ function Feed({
               setFolded(false)
             }}
           >
-            {replay ? '回放事件' : '实时事件'}
+            {replay ? t('pastEvents') : t('liveEvents')}
             <span>{totalEvents}</span>
           </button>
         </div>
@@ -206,17 +219,17 @@ function Feed({
             <button
               className="filter"
               disabled={!selected.size}
-              title={selected.size ? '只显示选中任务的事件' : '请先选择任务'}
+              title={selected.size ? t('selectedOnly') : t('pickFirst')}
               onClick={() => setOnlySelected(!filtering)}
               aria-pressed={filtering}
             >
               <ListFilter />
-              {filtering ? '已选 ' + selected.size : '全部任务'}
+              {filtering ? t('picked', { count: selected.size }) : t('allTasks')}
             </button>
           )}
           <button
             className="square"
-            aria-label={folded ? '展开事件' : '收起事件'}
+            aria-label={folded ? t('expand') : t('collapse')}
             onClick={() => setFolded(!folded)}
           >
             {folded ? <ChevronUp /> : <ChevronDown />}
@@ -234,7 +247,7 @@ function Feed({
               title={event.summary}
               onClick={() => focus(event.taskId)}
               style={
-                { '--tone': roles[roleByNode.get(event.nodeId)!]?.tone ?? '#56514e' } as React.CSSProperties
+                { '--tone': roles[roleByNode.get(nodeFor(event))!]?.tone ?? '#56514e' } as React.CSSProperties
               }
             >
               <time>{time(event.timestamp)}</time>
@@ -252,7 +265,9 @@ function Feed({
 function App({ initial }: { initial: State }) {
   const [groups, setGroups] = useState(() => {
     try {
-      const workspace = buildWorkspace(read<Group[]>(groupKey, defaultGroups()))
+      const workspace = buildWorkspace(
+        translateGroups(read<Group[]>(groupKey, defaultGroups('zh')), 'zh', locale())
+      )
       installWorkspace(workspace)
       return workspace.groups
     } catch {
@@ -262,9 +277,28 @@ function App({ initial }: { initial: State }) {
       return fallback.groups
     }
   })
-  const [chat, setChat] = useState(chatLanding)
+  const [chat, setChat] = useState(false)
+  const [language, setLanguage] = useState(locale)
+  const [languageIssue, setLanguageIssue] = useState(false)
+  function switchLanguage() {
+    const next = language === 'zh' ? 'en' : 'zh'
+    setLocale(next)
+    try {
+      const workspace = buildWorkspace(translateGroups(groups, language, next))
+      installWorkspace(workspace)
+      setGroups(workspace.groups)
+      setLanguage(next)
+      setLanguageIssue(false)
+    } catch {
+      setLocale(language)
+      setLanguageIssue(true)
+    }
+  }
+  useEffect(() => {
+    document.title = 'Carton Bot · ' + t('workspace')
+  }, [language])
   const [light, setLight] = useState(() => read('paper', true))
-  const themeLabel = light ? '深色模式' : '浅色模式'
+  const themeLabel = light ? t('dark') : t('light')
   const [editor, setEditor] = useState<{ initial?: Role }>()
   const [live, setState] = useState(initial)
   const [demo, setDemo] = useState(demoEntry)
@@ -274,7 +308,11 @@ function App({ initial }: { initial: State }) {
   const [livePicks, setLivePicks] = useState<string[]>([])
   const [demoPicks, setDemoPicks] = useState<string[]>([])
   const setPicks = demo ? setDemoPicks : setLivePicks
-  const state = demo ? frames[frame] : live
+  const source = demo ? frames[frame] : live
+  const state = useMemo(
+    () => ({ ...source, tasks: source.tasks.map(displayTask) }),
+    [source, language, groups]
+  )
   function toggleDemo() {
     setDemoMode(!demo)
     setDemo(!demo)
@@ -298,7 +336,7 @@ function App({ initial }: { initial: State }) {
   const [logQuery, setLogQuery] = useState('')
   function inspectLogs(query = '') {
     setLogQuery(query)
-    setPanel('设置')
+    setPanel('settings')
   }
   useEffect(() => {
     const online = () => setOffline(false)
@@ -311,7 +349,7 @@ function App({ initial }: { initial: State }) {
     }
   }, [])
   const [panel, setPanel] = useState<Panel>()
-  const conversation = useConversation(chat || panel === '设置')
+  const conversation = useConversation(chat || panel === 'settings')
   const [node, setNode] = useState('')
   const [replay, setReplay] = useState<Replay>()
   const [lost, setLost] = useState(false)
@@ -337,7 +375,7 @@ function App({ initial }: { initial: State }) {
   }, [replay])
   const visible = filter ? state.tasks.filter(active) : state.tasks
   const tasks = replay
-    ? [{ ...replay.original, events: replay.original.events.slice(0, replay.index + 1) }]
+    ? [displayTask({ ...replay.original, events: replay.original.events.slice(0, replay.index + 1) })]
     : state.tasks
   // The queue filter never changes the user's selection. Retired tasks drop out
   // of the selection without automatically picking a different task.
@@ -348,7 +386,7 @@ function App({ initial }: { initial: State }) {
   const paused = demo ? hold : !replay && state.paused
   const open = (id = '') => {
     setNode(id)
-    setPanel('能力中心')
+    setPanel('directory')
   }
   function launch(scenario: Launch) {
     setFilter(false)
@@ -396,7 +434,7 @@ function App({ initial }: { initial: State }) {
             }}
           >
             <LayoutDashboard />
-            工作台
+            {t('workspace')}
           </button>
           {hasAssistant && (
             <button
@@ -407,38 +445,38 @@ function App({ initial }: { initial: State }) {
               }}
             >
               <MessagesSquare />
-              AI 对话
+              {t('chat')}
             </button>
           )}
-          <button disabled={demo} className={replay ? 'active' : ''} onClick={() => setPanel('任务历史')}>
+          <button disabled={demo} className={replay ? 'active' : ''} onClick={() => setPanel('history')}>
             <ClockHistory />
-            任务历史
+            {t('history')}
           </button>
           <button onClick={() => open('view:matrix')}>
             <Boxes />
-            工具管理
+            {t('tools')}
           </button>
         </nav>
         <div className="right">
           {monitoring ? (
             <span className={'monitor-state' + (offline ? ' offline' : '')}>
               <i />
-              {offline ? '连接中断' : hasAssistant && chatLanding ? '本机工作台' : '本机监控 · 只读'}
+              {offline ? t('offline') : hasAssistant && chatLanding ? t('local') : t('monitor')}
             </span>
           ) : (
             <>
               <span className="simulation">
                 <i />
-                {paused ? '已暂停' : demo ? '循环演示 · 只读' : '模拟运行中'}
+                {paused ? t('paused') : demo ? t('loop') : t('running')}
               </span>
               <button className="demo-button" aria-pressed={demo} disabled={!!replay} onClick={toggleDemo}>
                 {demo ? <X /> : <Play />}
-                {demo ? '退出演示' : '并行演示'}
+                {demo ? t('exitDemo') : t('demo')}
               </button>
               <button
                 className="pause"
-                title={paused ? '恢复模拟' : '暂停模拟'}
-                aria-label={paused ? '恢复模拟' : '暂停模拟'}
+                title={paused ? t('resume') : t('pause')}
+                aria-label={paused ? t('resume') : t('pause')}
                 disabled={!!replay}
                 onClick={() => (demo ? setHold(!hold) : bridge.send({ type: paused ? 'resume' : 'pause' }))}
               >
@@ -447,13 +485,21 @@ function App({ initial }: { initial: State }) {
               <button
                 className="primary"
                 disabled={demo || !!replay || paused}
-                onClick={() => setPanel('实验室')}
+                onClick={() => setPanel('lab')}
               >
                 <FlaskConical />
-                模拟任务
+                {t('simulate')}
               </button>
             </>
           )}
+          <button
+            className="square language-toggle"
+            title={t('toggleLang')}
+            aria-label={t('toggleLang')}
+            onClick={switchLanguage}
+          >
+            <Languages />
+          </button>
           <button
             className="square theme-toggle"
             aria-label={themeLabel}
@@ -467,28 +513,29 @@ function App({ initial }: { initial: State }) {
           </button>
           <button
             className="square settings-open"
-            aria-label="设置"
-            title="设置与诊断日志"
+            aria-label={t('settings')}
+            title={t('settingsHint')}
             onClick={() => inspectLogs()}
           >
             <Settings2 />
           </button>
         </div>
       </header>
-      {offline && <div role="alert">本机服务连接中断，保留最近状态，正在自动重连。</div>}
-      {lost && <div role="alert">浏览器存储不可用，本次变更仅在当前页面生效。</div>}
+      {languageIssue && <div role="alert">{t('languageConflict')}</div>}
+      {offline && <div role="alert">{t('disconnected')}</div>}
+      {lost && <div role="alert">{t('noStorage')}</div>}
       {replay && (
         <div className="playback">
-          <strong>只读回放</strong>
+          <strong>{t('readOnly')}</strong>
           <button
-            aria-label="上一事件"
+            aria-label={t('previous')}
             disabled={!replay.index}
             onClick={() => setReplay({ ...replay, index: replay.index - 1, playing: false })}
           >
             <SkipBack />
           </button>
           <button
-            aria-label="播放或暂停"
+            aria-label={t('play')}
             disabled={replay.original.events.length < 2}
             onClick={() =>
               setReplay({
@@ -501,14 +548,14 @@ function App({ initial }: { initial: State }) {
             {replay.playing ? <Pause /> : <Play />}
           </button>
           <button
-            aria-label="下一事件"
+            aria-label={t('next')}
             disabled={replay.index === replay.original.events.length - 1}
             onClick={() => setReplay({ ...replay, index: replay.index + 1, playing: false })}
           >
             <SkipForward />
           </button>
           <input
-            aria-label="回放进度"
+            aria-label={t('progress')}
             type="range"
             min="0"
             max={replay.original.events.length - 1}
@@ -520,14 +567,14 @@ function App({ initial }: { initial: State }) {
           </span>
           <button onClick={() => setReplay(undefined)}>
             <X />
-            退出回放
+            {t('exitReplay')}
           </button>
         </div>
       )}
       {chat ? (
         <Chat
           session={conversation}
-          tasks={live.tasks}
+          tasks={state.tasks}
           inspect={inspectLogs}
           locate={(id) => {
             setFilter(false)
@@ -553,20 +600,18 @@ function App({ initial }: { initial: State }) {
             <section className="queue">
               <div className="row">
                 <h3>
-                  {replay ? '历史任务' : demo ? '演示队列' : '任务队列'}
+                  {replay ? t('past') : demo ? t('demoQueue') : t('queue')}
                   <span>{replay ? 1 : visible.length}</span>
                 </h3>
                 {!replay && (
                   <button className="filter" onClick={() => setFilter(!filter)} aria-pressed={filter}>
                     <ListFilter />
-                    {filter ? '未完成' : '全部'}
+                    {filter ? t('open') : t('all')}
                   </button>
                 )}
               </div>
               <div className="tasklist" ref={scroll}>
-                {!replay && !visible.length && (
-                  <p>{tasks.length ? '暂无未完成任务' : '等待采集器或工具上报业务步骤'}</p>
-                )}
+                {!replay && !visible.length && <p>{tasks.length ? t('noOpen') : t('awaiting')}</p>}
                 {(replay ? tasks : visible).map((item) => (
                   <button
                     key={item.id}
@@ -587,7 +632,7 @@ function App({ initial }: { initial: State }) {
                         <i />
                         {item.id} · {names.get(pathFor(item, false).at(-1) ?? 'bot')} ·{' '}
                         {monitoring
-                          ? '步骤 ' + last(item).sequence
+                          ? t('step', { seq: last(item).sequence })
                           : last(item).index + 1 + '/' + item.steps.length}
                       </small>
                     </div>
@@ -598,11 +643,11 @@ function App({ initial }: { initial: State }) {
             </section>
             {!tasks.length ? (
               <section className="idle-detail">
-                <h3>等待第一条轨迹</h3>
-                <p>轮询只更新采集统计。收到业务步骤后，工作网络会显示对应工具。</p>
+                <h3>{t('first')}</h3>
+                <p>{t('polls')}</p>
                 <button onClick={() => inspectLogs()}>
                   <Settings2 />
-                  查看采集状态与日志
+                  {t('sources')}
                 </button>
               </section>
             ) : (
@@ -627,7 +672,7 @@ function App({ initial }: { initial: State }) {
           commit={(workspace) => {
             installWorkspace(workspace)
             setGroups(workspace.groups)
-            save(groupKey, workspace.groups)
+            save(groupKey, translateGroups(workspace.groups, language, 'zh'))
             setEditor(undefined)
             setPanel(undefined)
           }}
@@ -636,34 +681,38 @@ function App({ initial }: { initial: State }) {
       {!editor && panel && (
         <Modal
           title={
-            panel === '实验室'
-              ? '模拟实验室'
-              : panel === '能力中心'
+            panel === 'lab'
+              ? t('lab')
+              : panel === 'directory'
                 ? node === 'view:matrix'
-                  ? '工具管理'
+                  ? t('tools')
                   : node.startsWith('stage')
-                    ? '运行阶段'
-                    : '分组与工具'
-                : panel
+                    ? t('stage')
+                    : t('groups')
+                : t(panel)
           }
           close={() => setPanel(undefined)}
-          wide={!/^stage[0-6]$/.test(node) || panel !== '能力中心'}
+          wide={!/^stage[0-6]$/.test(node) || panel !== 'directory'}
         >
-          {panel === '设置' && (
+          {panel === 'settings' && (
             <Settings traceId={logQuery} session={chatLanding ? conversation : undefined} />
           )}
-          {panel === '实验室' && <Lab launch={launch} remaining={30 - running} />}
-          {panel === '任务历史' && (
+          {panel === 'lab' && <Lab launch={launch} remaining={30 - running} />}
+          {panel === 'history' && (
             <History
               tasks={state.tasks}
               replay={(original) => {
                 setPanel(undefined)
                 setChat(false)
-                setReplay({ original, index: 0, playing: original.events.length > 1 })
+                setReplay({
+                  original: source.tasks.find((task) => task.id === original.id) ?? original,
+                  index: 0,
+                  playing: original.events.length > 1
+                })
               }}
             />
           )}
-          {panel === '能力中心' && (
+          {panel === 'directory' && (
             <Directory
               id={node}
               select={setNode}
@@ -685,7 +734,8 @@ bridge
   .catch(() => {
     root.render(
       <div className="idle-detail">
-        工作台初始化失败，请检查本机服务和注册表。<button onClick={() => location.reload()}>重试</button>
+        {t('startup')}
+        <button onClick={() => location.reload()}>{t('retry')}</button>
       </div>
     )
   })

@@ -1,25 +1,30 @@
 import { z } from 'zod'
+import {
+  actionDisplay,
+  checkDisplayNames,
+  mergeDisplay,
+  toolDisplay,
+  validGroup,
+  validRole,
+  type ActionDisplay,
+  type ActionOptions,
+  type RegisteredTool,
+  type Role,
+  type ToolDisplay
+} from './display'
 
 export const levels = ['read', 'write', 'send', 'irreversible'] as const
 export type Level = (typeof levels)[number]
-type Role =
-  | 'inbox'
-  | 'insight'
-  | 'library'
-  | 'engineering'
-  | 'observe'
-  | 'platform'
-  | 'batch'
-  | 'release'
-  | 'quality'
-  | 'data'
 type Awaitable<T> = T | Promise<T>
 type Carton = {
   tool: string
   label: string
   role: Role
   group?: string
+  display?: ToolDisplay
   action: string
+  actionRole?: Role
+  actionDisplay?: ActionDisplay
   stage: 0 | 1 | 2 | 3 | 4 | 5 | 6
 }
 export type Context = {
@@ -63,6 +68,17 @@ export type Capability = Pick<Tool, 'name' | 'title' | 'description' | 'level'> 
 export type Invocation = { type: 'tool' | 'flow'; name: string; args: Record<string, unknown> }
 
 const id = /^[a-z][a-z0-9_-]{0,47}$/
+const cartonFields = new Set<string>([
+  'tool',
+  'label',
+  'role',
+  'group',
+  'display',
+  'action',
+  'stage',
+  'actionRole',
+  'actionDisplay'
+] satisfies (keyof Carton)[])
 const validLabel = (value: string) => typeof value === 'string' && value.trim() && value.length <= 64
 function checkDefinition(def: Definition<z.ZodObject>) {
   if (!id.test(def.name) || !validLabel(def.title) || !def.description.trim())
@@ -75,10 +91,16 @@ export function defineTool<S extends z.ZodObject>(tool: ToolDefinition<S>): Tool
   if (!levels.includes(tool.level) || (tool.level !== 'read' && typeof tool.confirm !== 'function'))
     throw Error('写入、发送及不可逆操作必须定义 confirm')
   if (
+    typeof c.tool !== 'string' ||
     !id.test(c.tool) ||
     /^(bot$|stage[0-6]$|local_)/.test(c.tool) ||
+    typeof c.action !== 'string' ||
     !id.test(c.action) ||
     !validLabel(c.label) ||
+    !validRole(c.role) ||
+    (c.group !== undefined && !validGroup(c.group)) ||
+    (c.actionRole !== undefined && !validRole(c.actionRole)) ||
+    Object.keys(c).some((key) => !cartonFields.has(key)) ||
     !Number.isInteger(c.stage) ||
     c.stage < 0 ||
     c.stage > 6
@@ -88,11 +110,15 @@ export function defineTool<S extends z.ZodObject>(tool: ToolDefinition<S>): Tool
     if (names && (new Set(names).size !== names.length || !names.every((name) => id.test(name))))
       throw Error('资源或凭据名无效')
   }
+  const carton = { ...c }
+  if (c.display !== undefined) carton.display = toolDisplay(c.display, c.tool)
+  if (c.actionDisplay !== undefined)
+    carton.actionDisplay = actionDisplay(c.actionDisplay, c.tool + '.' + c.action)
   // After registration the runner only invokes these functions with this exact schema's output.
   return Object.freeze({
     ...tool,
     input: tool.input.strict(),
-    carton: Object.freeze({ ...c }),
+    carton: Object.freeze(carton),
     resources: Object.freeze([...(tool.resources ?? [])]),
     credentials: Object.freeze([...(tool.credentials ?? [])])
   }) as Tool
@@ -119,13 +145,6 @@ export function defineFlow<S extends z.ZodObject>(flow: FlowDefinition<S>): Flow
   return Object.freeze({ ...flow, steps: Object.freeze(steps), input: flow.input.strict() }) as Flow
 }
 
-type RegisteredTool = {
-  id: string
-  name: string
-  role: Role
-  group?: string
-  actions: [string, string, number][]
-}
 export class Definitions {
   readonly tools = new Map<string, Tool>()
   readonly flows = new Map<string, Flow>()
@@ -155,7 +174,7 @@ export class Definitions {
   }
 
   registry() {
-    const groups = new Map<string, RegisteredTool>()
+    const groups = new Map<string, RegisteredTool<Role>>()
     for (const { carton: c, title } of this.tools.values()) {
       const group = groups.get(c.tool) ?? {
         id: c.tool,
@@ -172,9 +191,16 @@ export class Definitions {
       ) {
         throw Error('监控工具定义冲突 ' + c.tool + '.' + c.action)
       }
-      group.actions.push([c.action, title, c.stage])
+      if (c.display) mergeDisplay(group, c.display)
+      if (c.actionRole || c.actionDisplay) {
+        const options: ActionOptions<Role> = {}
+        if (c.actionRole) options.role = c.actionRole
+        if (c.actionDisplay) options.display = { ...c.actionDisplay }
+        group.actions.push([c.action, title, c.stage, options])
+      } else group.actions.push([c.action, title, c.stage])
       groups.set(c.tool, group)
     }
+    checkDisplayNames(groups.values())
     return { v: 1 as const, sources: [{ id: 'executor', name: '执行器' }], tools: [...groups.values()] }
   }
 

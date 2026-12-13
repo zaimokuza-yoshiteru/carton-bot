@@ -1,11 +1,102 @@
-import { chromium } from 'playwright-core'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chromium, type Browser } from 'playwright-core'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import { root, start } from '../local/server'
 import { createReporter } from '../integrations/client'
+
+async function checkRoleViews(browser: Browser) {
+  const home = mkdtempSync(join(tmpdir(), 'carton-role-views-'))
+  const config = join(home, 'registry.json')
+  const registry = {
+    v: 1,
+    sources: [{ id: 'sample', name: 'Sample' }],
+    tools: [
+      {
+        id: 'teams',
+        name: 'Teams',
+        role: 'inbox',
+        actions: [
+          ['receive', '收取消息', 0, { display: { en: 'Receive message' } }],
+          ['reply', '回复消息', 6, { role: 'feedback', display: { en: 'Reply to message' } }]
+        ]
+      }
+    ]
+  }
+  writeFileSync(config, JSON.stringify(registry))
+  const service = await start({ home, config, template: false, port: 0 })
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
+  page.setDefaultTimeout(6000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  try {
+    const reporter = createReporter('sample', { home, port: new URL(service.url).port })
+    const trace = 'sample_message'
+    await reporter.step(trace, 1, 'teams.receive', 'running', 'MESSAGE_RECEIVED')
+    await reporter.step(trace, 2, 'teams.reply', 'completed', 'REPLY_SENT')
+    await page.goto(service.url)
+    await page.locator('.tasklist button').click()
+    const actions = ['teams.receive', 'teams.reply']
+    for (const view of [
+      { tools: '工具管理', roles: ['消息收发', '反馈归档'], titles: ['收取消息', '回复消息'] },
+      { tools: 'Tools', roles: ['Messaging', 'Feedback'], titles: ['Receive message', 'Reply to message'] }
+    ]) {
+      if (view.tools === 'Tools') await button('切换到英文').click()
+      const timeline = page.locator('.timeline .trace-body')
+      await timeline.getByText(view.titles[1], { exact: true }).waitFor()
+      assert.deepEqual(await timeline.locator('strong').allTextContents(), view.titles)
+      assert.deepEqual(
+        (await timeline.locator('small').allTextContents()).map((s) => s.replace(/\s+/g, ' ')),
+        view.roles.map((role) => role + ' / Teams')
+      )
+      assert.match(await page.locator('.trace-id').innerText(), /sample_message/)
+      for (const [index, role] of view.roles.entries()) {
+        await button(view.tools).click()
+        const matrix = page.locator('.matrix')
+        const row = matrix.getByRole('group', { name: role, exact: true })
+        await row.locator('.cell').getByText('Teams', { exact: true }).click()
+        const detail = page.locator('.spec')
+        await detail.getByText(actions[index], { exact: true }).waitFor()
+        assert.deepEqual(await detail.locator('.capability p').allTextContents(), [actions[index]])
+        assert.deepEqual(await detail.locator('.capability strong').allTextContents(), [view.titles[index]])
+        const recent = await detail.locator('.recent').allTextContents()
+        assert.equal(recent.length, 1)
+        assert.ok(recent[0].includes(view.titles[index]))
+        await page.keyboard.press('Escape')
+      }
+    }
+    assert.deepEqual(
+      service.monitor.tasks.get(trace)?.events.map((event) => event.op),
+      actions
+    )
+    await page.reload()
+    await button('Switch to Chinese').waitFor()
+    await button('Tools').click()
+    await page.locator('.matrix .configure').click()
+    const feedback = page.locator('.group-list button').filter({ hasText: 'Feedback' })
+    assert.equal(await feedback.locator('small').innerText(), '1')
+    await feedback.click()
+    const shared = page.locator('.linked-tool')
+    assert.match(await shared.innerText(), /Reply to message/)
+    await shared.click()
+    assert.match(await page.locator('.group-list [aria-pressed=true]').innerText(), /Messaging/)
+    // A hand-edited name may be identical to the default in another language.
+    await page.getByLabel('Group name', { exact: true }).fill('消息收发')
+    await button('Save changes').click()
+    await page.locator('.studio').waitFor({ state: 'hidden' })
+    await page.reload()
+    await button('Tools').click()
+    await page.locator('.matrix').getByRole('group', { name: '消息收发', exact: true }).waitFor()
+    assert.deepEqual(errors, [])
+  } finally {
+    await page.close()
+    await service.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+}
 
 async function main() {
   const home = mkdtempSync(join(tmpdir(), 'carton-ui-'))
@@ -18,9 +109,10 @@ async function main() {
   writeFileSync(config, JSON.stringify(registry))
   const service = await start({ home, port: 0, config, template: true })
   const reporter = (id: string) => createReporter(id, { home, port: new URL(service.url).port })
-  let browser: import('playwright-core').Browser | undefined
+  let browser: Browser | undefined
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true })
+    await checkRoleViews(browser)
     const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } })
     page.setDefaultTimeout(6000)
     const errors: string[] = []
@@ -301,6 +393,20 @@ async function main() {
       await wait(100)
       const diff = await page.evaluate(() => document.body.scrollWidth - innerWidth)
       assert(diff <= 0, 'overflow width ' + width + ' by ' + diff)
+    }
+    await press('切换到英文')
+    await press('Simulate')
+    const lab = page.getByRole('dialog', { name: 'Simulation lab' })
+    await lab.getByText('App deployment', { exact: true }).waitFor()
+    assert.doesNotMatch(await lab.innerText(), /\p{Script=Han}/u)
+    await page.keyboard.press('Escape')
+    for (const width of [320, 390, 540, 740, 750, 960, 1024, 1200]) {
+      await page.setViewportSize({ width, height: 820 })
+      await page.waitForFunction(() => document.body.scrollWidth <= innerWidth)
+      assert.ok(
+        await page.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth),
+        'English header overflow at ' + width
+      )
     }
     assert.deepEqual(errors, [])
     console.log(

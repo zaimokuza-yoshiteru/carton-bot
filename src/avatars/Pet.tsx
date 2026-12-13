@@ -3,7 +3,11 @@ import { Check, Upload, X } from 'lucide-react'
 
 type Mode = 'idle' | 'working' | 'waiting'
 type Clips = Partial<Record<Mode, File>>
-const slots = { idle: '默认动作', working: '工作中', waiting: '待确认' }
+import { messages } from '../i18n'
+import zh from '../locales/zh/pet'
+import en from '../locales/en/pet'
+const t = messages(zh, en)
+const slots: Mode[] = ['idle', 'working', 'waiting']
 
 function storage(value?: Clips) {
   return new Promise<Clips>((resolve, reject) => {
@@ -86,7 +90,7 @@ export function PetSetup({
   async function choose(slot: Mode, file?: File) {
     if (!file) return
     setError('')
-    if (!file.name.toLowerCase().endsWith('.webm')) return setError('请选择 WebM 动画文件')
+    if (!file.name.toLowerCase().endsWith('.webm')) return setError(t('file'))
     setBusy(true)
     const video = document.createElement('video')
     const url = URL.createObjectURL(file)
@@ -99,7 +103,7 @@ export function PetSetup({
       setDraft({ ...draft, [slot]: file })
       setPreview(slot)
     } catch {
-      setError('浏览器无法播放该文件，请检查 WebM 格式')
+      setError(t('play'))
     } finally {
       URL.revokeObjectURL(url)
       setBusy(false)
@@ -111,7 +115,7 @@ export function PetSetup({
       await storage(next)
       commit(next)
     } catch {
-      setError('本地存储不可用或空间不足，请检查浏览器设置')
+      setError(t('storage'))
     } finally {
       setBusy(false)
     }
@@ -119,18 +123,18 @@ export function PetSetup({
   return (
     <div className="pet-setup">
       <div className="pet-preview">{selected ? <PetVideo file={selected} /> : <Upload />}</div>
-      <p>选择本地 DSH Pet 透明 WebM。只需一个默认动作，其他状态可单独设置。</p>
-      {(Object.keys(slots) as Mode[]).map((slot) => (
+      <p>{t('help')}</p>
+      {slots.map((slot) => (
         <div className="clip" key={slot}>
           <span>
-            {slots[slot]}
+            {t(slot)}
             {slot === 'idle' ? ' *' : ''}
           </span>
           <label>
             <Upload />
-            {draft[slot]?.name ?? '选择文件'}
+            {draft[slot]?.name ?? t('choose')}
             <input
-              aria-label={slots[slot]}
+              aria-label={t(slot)}
               type="file"
               accept="video/webm,.webm"
               disabled={busy}
@@ -142,7 +146,7 @@ export function PetSetup({
           </label>
           {draft[slot] && (
             <button
-              aria-label={'移除' + slots[slot]}
+              aria-label={t('remove', { slot: t(slot) })}
               className="square"
               onClick={() => setDraft({ ...draft, [slot]: undefined })}
             >
@@ -155,13 +159,13 @@ export function PetSetup({
       <div className="clip-actions">
         {clips.idle && (
           <button disabled={busy} onClick={() => persist({})}>
-            移除素材
+            {t('removeAll')}
           </button>
         )}
-        <button onClick={close}>取消</button>
+        <button onClick={close}>{t('cancel')}</button>
         <button className="primary" disabled={!draft.idle || busy} onClick={() => persist(draft)}>
           <Check />
-          保存并使用
+          {t('save')}
         </button>
       </div>
     </div>

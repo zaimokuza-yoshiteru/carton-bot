@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Conversation } from '../workspace/contracts'
 import { hasAssistant } from './monitor'
+import { locale, messages } from './i18n'
+import zh from './locales/zh/chat'
+import en from './locales/en/chat'
+
+const tr = messages(zh, en)
+class RequestFailure extends Error {
+  constructor(readonly key: keyof typeof zh) {
+    super(key)
+  }
+}
 
 function launch() {
   if (!hasAssistant) return { token: '', sessionId: '' }
@@ -26,29 +36,28 @@ async function request(route: Route, data: object = {}): Promise<Conversation> {
     method: 'POST',
     headers: {
       'X-Carton-Client': 'dashboard',
+      'Accept-Language': locale(),
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + access.token
     },
     body: JSON.stringify({ ...data, sessionId: access.sessionId }),
     signal: AbortSignal.timeout(50000)
   })
-  if (resp.status === 401) throw Error('本次授权已失效，请从桌面端或终端中的新链接进入。')
+  if (resp.status === 401) throw new RequestFailure('expired')
   if (resp.status === 409) {
     const problem = await resp.json().catch(() => null)
-    if (problem?.code === 'APPROVAL_CHANGED')
-      throw Error('其他窗口已切换操作审批，本次未执行。请刷新后核对。')
-    throw Error('会话状态已变化，请刷新对话。')
+    throw new RequestFailure(problem?.code === 'APPROVAL_CHANGED' ? 'approvalChanged' : 'stale')
   }
-  if (resp.status === 429) throw Error('工作台繁忙，请稍后重试。')
-  if (!resp.ok && route === 'approval') throw Error('审批设置保存失败，请刷新后重试。')
-  if (!resp.ok) throw Error('未能获取结果，请核对执行记录。')
+  if (resp.status === 429) throw new RequestFailure('busy')
+  if (!resp.ok) throw new RequestFailure(route === 'approval' ? 'saveFailed' : 'resultUnavailable')
   return resp.json()
 }
 
 // Settings and chat share one server snapshot. A read started before a write cannot replace its result.
 export function useConversation(active: boolean) {
+  const language = locale()
   const [data, setData] = useState<Conversation>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<keyof typeof zh>()
   const [action, setAction] = useState<Route>()
   const posting = useRef(false)
   const revision = useRef(0)
@@ -60,9 +69,9 @@ export function useConversation(active: boolean) {
       const next = await request('state')
       if (current !== revision.current) return
       setData(next)
-      setError('')
+      setError(undefined)
     } catch (e) {
-      if (current === revision.current) setError(e instanceof Error ? e.message : '连接中断')
+      if (current === revision.current) setError(e instanceof RequestFailure ? e.key : 'disconnected')
     }
   }, [])
 
@@ -74,7 +83,7 @@ export function useConversation(active: boolean) {
       revision.current++
       window.removeEventListener('focus', refresh)
     }
-  }, [active, refresh])
+  }, [active, language, refresh])
 
   useEffect(() => {
     if (!active || !data || action || error) return
@@ -95,23 +104,21 @@ export function useConversation(active: boolean) {
     try {
       const body = route === 'ask' ? { ...payload, expectedApprovalRequired: data.approvalRequired } : payload
       setData(await request(route, body))
-      setError('')
+      setError(undefined)
       return true
     } catch (e) {
       setError(
-        e instanceof Error && e.name === 'Error'
-          ? e.message
-          : route === 'approval'
-            ? '无法确认审批设置，请刷新后核对。'
-            : '连接已中断，请刷新对话核对结果，勿重复提交。'
+        e instanceof RequestFailure ? e.key : route === 'approval' ? 'approvalUnknown' : 'resultUnknown'
       )
       return false
     } finally {
       posting.current = false
       setAction(undefined)
+      // A language change during a mutation can refresh the catalog, never replay the mutation.
+      if (language !== locale()) refresh()
     }
   }
-  return { data, action, error, refresh, submit }
+  return { data, action, error: error ? tr(error) : '', refresh, submit }
 }
 
 export type ChatSession = ReturnType<typeof useConversation>

@@ -34,7 +34,7 @@ async function fixture(
     assert(token)
     return token
   }
-  function client() {
+  function client(language?: string) {
     const token = accessToken()
     const sessionId = randomUUID()
     async function post(path: string, body: object) {
@@ -42,6 +42,7 @@ async function fixture(
         method: 'POST',
         headers: {
           ...headers,
+          ...(language && { 'Accept-Language': language }),
           'content-type': 'application/json',
           Origin: app.url,
           Authorization: 'Bearer ' + token
@@ -225,6 +226,39 @@ test('插件模型可规划，直达不委托，显式停用时连插件模型�
     model: null
   })
   assert.equal((await disabled.client().state()).model, false)
+})
+
+test('同一服务按客户端语言显示插件操作，中英文快捷项直接执行且保留原始内容', async (t) => {
+  const model = t.mock.fn(async () => ({ type: 'answer', text: 'unexpected' }))
+  const inspect = defineTool({
+    name: 'inspect',
+    title: 'Inspect',
+    description: '读取测试记录',
+    level: 'read',
+    input: z.strictObject({}),
+    carton: {
+      ...plugin.carton,
+      action: 'inspect',
+      actionDisplay: { zh: '查看条目', en: 'View entry' }
+    },
+    handler: () => '插件原文'
+  })
+  const { client } = await fixture(t, { model, plugin: { tools: [inspect] } })
+  const zh = client('zh-CN,zh;q=0.9')
+  const en = client('en-US,en;q=0.9')
+  const [chinese, english] = await Promise.all([zh.ask('检查接入状态'), en.ask('Check connections')])
+  for (const [state, shortcut, title] of [
+    [chinese, '检查接入状态', '查看条目'],
+    [english, 'Check connections', 'View entry']
+  ] as const) {
+    assert.equal(state.capabilities.find((c) => c.name === 'source_status')?.title, shortcut)
+    assert.equal(state.capabilities.find((c) => c.name === 'inspect')?.title, title)
+    assert.equal(state.turns[0].action, 'source_status')
+  }
+  assert.match(chinese.turns[0].text, /本机收件箱 · 待接入/)
+  assert.match(english.turns[0].text, /本机收件箱 · Not connected/)
+  assert.equal((await en.ask('/inspect')).turns.at(-1)?.text, '插件原文')
+  assert.equal(model.mock.callCount(), 0)
 })
 
 test('个人设置可禁用模型、缩小授权及启用演练，不能提权或从 JSON 加载代码', async (t) => {

@@ -4,6 +4,12 @@ import type { ChatSession } from './assistant'
 import { diagnostics, monitoring, type Diagnostics } from './monitor'
 import { time } from './panels'
 import { healthStatus } from './core/health'
+import { locale, messages } from './i18n'
+import zh from './locales/zh/diagnostics'
+import en from './locales/en/diagnostics'
+
+const tr = messages(zh, en)
+const statuses = ['starting', 'idle', 'timedOut', 'unhealthy', 'warn', 'reporting'] as const
 
 const bytes = (value: number) =>
   value < 1024
@@ -11,37 +17,49 @@ const bytes = (value: number) =>
     : value < 1048576
       ? (value / 1024).toFixed(1) + ' KB'
       : (value / 1048576).toFixed(1) + ' MB'
-const levels: Record<string, string> = { info: '信息', warn: '警告', error: '错误' }
+const levels = ['info', 'warn', 'error'] as const
+function levelName(value: string) {
+  const level = levels.find((key) => key === value)
+  return level ? tr(level) : value
+}
 
 function Sources({ data }: { data: Diagnostics }) {
   return (
     <>
       <p>
-        示例模板{data.template ? '已开启' : '已关闭'}　·　注册来源 <code>{data.registryOrigin}</code>
+        {tr(data.template ? 'templateOn' : 'templateOff')} · {tr('registry')}{' '}
+        <code>{data.registryOrigin}</code>
       </p>
       <div className="source-list">
         {data.sources.map((source) => {
           const seen = source.intervalSeconds ? source.lastPoll : source.lastSeen
           const duration = source.intervalSeconds ? source.pollMs : source.durationMs
-          const status = healthStatus(source, data.startedAt)
+          const value = healthStatus(source, data.startedAt)
+          const status = statuses.find((key) => zh[key] === value)
           return (
             <div key={source.id} title={source.id}>
               <strong>{source.name}</strong>
-              <span className={['已超时', '异常', '警告'].includes(status) ? 'bad' : ''}>{status}</span>
+              <span className={status && ['timedOut', 'unhealthy', 'warn'].includes(status) ? 'bad' : ''}>
+                {status ? tr(status) : value}
+              </span>
               <small>
                 {source.intervalSeconds
-                  ? source.intervalSeconds + 's · ' + source.polls + ' 次轮询 · ' + source.items + ' 项'
-                  : source.steps + ' 个步骤'}{' '}
-                · {source.errors} 错误
+                  ? tr('pollStats', {
+                      seconds: source.intervalSeconds,
+                      polls: source.polls,
+                      items: source.items,
+                      errors: source.errors
+                    })
+                  : tr('stepStats', { steps: source.steps, errors: source.errors })}
               </small>
               <small>
-                {seen ? time(seen) : '尚无记录'}
+                {seen ? time(seen) : tr('emptyHistory')}
                 {duration !== undefined ? ' · ' + duration + ' ms' : ''}
               </small>
             </div>
           )
         })}
-        {!data.sources.length && <p>尚无接入来源</p>}
+        {!data.sources.length && <p>{tr('emptySources')}</p>}
       </div>
     </>
   )
@@ -55,7 +73,7 @@ function ApprovalSetting({ session }: { session: ChatSession }) {
       <div className="row">
         <strong id="approval-title" className="inline">
           <ShieldCheck />
-          操作审批
+          {tr('approval')}
         </strong>
         {typeof required === 'boolean' ? (
           <button
@@ -68,22 +86,21 @@ function ApprovalSetting({ session }: { session: ChatSession }) {
               if (!action && !error) submit('approval', { approvalRequired: !required })
             }}
           >
-            {action === 'approval' ? '保存中…' : required ? '已开启' : '已关闭'}
+            {tr(action === 'approval' ? 'saving' : required ? 'enabled' : 'disabled')}
             <span aria-hidden="true" />
           </button>
         ) : (
-          !error && <span>读取中…</span>
+          !error && <span>{tr('loading')}</span>
         )}
       </div>
       <p id="approval-detail">
-        {data?.dryRun && '当前为演练模式，工具不会执行。'}
-        {data?.dryRun ? '退出演练后，若审批关闭' : '关闭后'}，已授权的操作（含 AI
-        发起的写入、发送和不可逆操作）将直接执行。仅影响本机新任务，待确认卡片仍需处理。
+        {tr(data?.dryRun ? 'approvalDryRun' : 'approvalDetails')}
+        {tr('approvalScope')}
       </p>
       {error && (
         <div className="inline" role="alert">
           {error}
-          <button onClick={refresh}>重新读取</button>
+          <button onClick={refresh}>{tr('retry')}</button>
         </div>
       )}
     </section>
@@ -91,12 +108,13 @@ function ApprovalSetting({ session }: { session: ChatSession }) {
 }
 
 export function Settings({ traceId, session }: { traceId: string; session?: ChatSession }) {
+  const language = locale()
   const [data, setData] = useState<Diagnostics>()
   const [sources, setSources] = useState(false)
   const [query, setQuery] = useState(traceId)
   const [level, setLevel] = useState('')
   const [confirm, setConfirm] = useState(false)
-  const [issue, setIssue] = useState('')
+  const [issue, setIssue] = useState<keyof typeof zh>()
   const [copied, setCopied] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const panel = useRef<HTMLElement>(null)
@@ -116,10 +134,10 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
         const next = await diagnostics()
         if (active) {
           setData(next)
-          setIssue('')
+          setIssue(undefined)
         }
       } catch {
-        if (active) setIssue('读取日志失败，请检查本机服务是否运行。')
+        if (active) setIssue('readFailed')
       }
       if (active && monitoring) timer = window.setTimeout(update, 2500)
     }
@@ -128,15 +146,15 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
       active = false
       window.clearTimeout(timer)
     }
-  }, [confirm, refresh])
+  }, [confirm, refresh, language])
   async function clear() {
     try {
       setData(await diagnostics(true))
       latest()
       setConfirm(false)
-      setIssue('')
+      setIssue(undefined)
     } catch {
-      setIssue('清理失败，请检查日志目录权限和服务连接。')
+      setIssue('clearFailed')
     }
   }
   const recent = snapshot ?? data?.rows ?? []
@@ -161,7 +179,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
       {session && <ApprovalSetting session={session} />}
       <div className="row diagnostic-toolbar">
         {monitoring ? (
-          <div role="group" aria-label="设置视图" className="diagnostic-views">
+          <div role="group" aria-label={tr('views')} className="diagnostic-views">
             <button
               aria-pressed={!sources}
               onClick={() => {
@@ -169,7 +187,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                 setSources(false)
               }}
             >
-              诊断日志
+              {tr('logs')}
             </button>
             <button
               aria-pressed={sources}
@@ -179,11 +197,11 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                 setSources(true)
               }}
             >
-              接入状态
+              {tr('status')}
             </button>
           </div>
         ) : (
-          <h3>演示与模拟</h3>
+          <h3>{tr('simulation')}</h3>
         )}
         <button
           className="refresh-log"
@@ -194,10 +212,10 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
           }}
         >
           <RefreshCw />
-          刷新
+          {tr('refresh')}
         </button>
       </div>
-      {issue && <p role="alert">{issue}</p>}
+      {issue && <p role="alert">{tr(issue)}</p>}
       {data?.error && <p role="alert">{data.error}</p>}
       {data && (
         <>
@@ -205,7 +223,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
             ref={scroller}
             className="diagnostic-body"
             role="region"
-            aria-label={sources ? '接入来源' : '日志记录'}
+            aria-label={tr(sources ? 'sources' : 'entries')}
             tabIndex={0}
           >
             {sources ? (
@@ -214,8 +232,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
               <>
                 {!monitoring && (
                   <p>
-                    当前仅记录网页诊断，最多 200 条。使用 <code>node build/workspace/start.js</code>{' '}
-                    启动本机工作台，可接收采集事件并写入用户目录。
+                    {tr('browserLimit')} <code>node build/workspace/start.js</code> {tr('localLogs')}
                   </p>
                 )}
                 <div className="log-filters">
@@ -224,8 +241,8 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                       <Search />
                       <input
                         type="search"
-                        aria-label="筛选日志"
-                        placeholder="来源、状态码、任务编号或 traceId"
+                        aria-label={tr('filter')}
+                        placeholder={tr('search')}
                         value={query}
                         onChange={(event) => {
                           latest()
@@ -234,17 +251,17 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                       />
                     </label>
                     <select
-                      aria-label="日志级别"
+                      aria-label={tr('level')}
                       value={level}
                       onChange={(event) => {
                         latest()
                         setLevel(event.target.value)
                       }}
                     >
-                      <option value="">所有级别</option>
-                      {Object.entries(levels).map(([key, name]) => (
+                      <option value="">{tr('allLevels')}</option>
+                      {levels.map((key) => (
                         <option key={key} value={key}>
-                          {name}
+                          {tr(key)}
                         </option>
                       ))}
                     </select>
@@ -252,29 +269,33 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                   <div className="log-stats">
                     <span>
                       {term || level
-                        ? `匹配 ${rows.length} / ${recent.length} 条`
-                        : `最近 ${recent.length} 条`}
+                        ? tr('matches', { count: rows.length, total: recent.length })
+                        : tr('recent', { total: recent.length })}
                     </span>
                     {snapshot ? (
                       <button onClick={latest}>
                         <ArrowUp />
-                        回到最新
+                        {tr('latest')}
                       </button>
                     ) : (
                       monitoring && (
                         <span>
-                          去重 {data.duplicates} · 拒收 {data.rejected} · 丢弃 {data.dropped}
+                          {tr('counts', {
+                            duplicates: data.duplicates,
+                            rejected: data.rejected,
+                            dropped: data.dropped
+                          })}
                         </span>
                       )
                     )}
                   </div>
                 </div>
                 <div className="log-table">
-                  {!rows.length && <p>暂无匹配的日志</p>}
+                  {!rows.length && <p>{tr('noResults')}</p>}
                   {rows.map((row, index) => (
                     <div key={index}>
-                      <time title={new Date(row.time).toLocaleString()}>{time(row.time)}</time>
-                      <span className={row.level}>{levels[row.level]}</span>
+                      <time title={new Date(row.time).toLocaleString(language)}>{time(row.time)}</time>
+                      <span className={row.level}>{levelName(row.level)}</span>
                       <div>
                         <strong>{row.code}</strong>
                         <small>
@@ -282,7 +303,11 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                         </small>
                         {row.polls !== undefined && (
                           <small>
-                            累计 {row.polls} 次轮询 · {row.items} 项 · {row.errors} 错误
+                            {tr('totals', {
+                              polls: row.polls,
+                              items: row.items ?? 0,
+                              errors: row.errors ?? 0
+                            })}
                           </small>
                         )}
                       </div>
@@ -297,12 +322,9 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
             (confirm ? (
               <div className="clear-prompt">
                 <AlertTriangle />
-                <span>
-                  永久清空{monitoring ? '本机全部轮转日志和待写入记录' : '浏览器诊断记录'}
-                  ？任务、注册表和设置会保留。
-                </span>
-                <button onClick={() => setConfirm(false)}>取消</button>
-                <button onClick={clear}>确认清空</button>
+                <span>{tr(monitoring ? 'clearLocal' : 'clearBrowser')}</span>
+                <button onClick={() => setConfirm(false)}>{tr('cancel')}</button>
+                <button onClick={clear}>{tr('confirm')}</button>
               </div>
             ) : (
               <div className="log-storage">
@@ -315,18 +337,18 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                     {monitoring ? '~/.carton-bot/logs/' : data.directory}
                     {monitoring && (
                       <button
-                        aria-label="复制日志目录"
-                        title="复制日志目录"
+                        aria-label={tr('copy')}
+                        title={tr('copy')}
                         onClick={async () => {
                           try {
                             await navigator.clipboard.writeText(data.directory)
                             setCopied(true)
                           } catch {
-                            setIssue('复制失败，日志位于用户主目录的 .carton-bot/logs 文件夹')
+                            setIssue('copyFailed')
                           }
                         }}
                       >
-                        {copied ? '已复制' : <Copy />}
+                        {copied ? tr('copied') : <Copy />}
                       </button>
                     )}
                   </p>
@@ -337,7 +359,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                   onClick={() => setConfirm(true)}
                 >
                   <Trash2 />
-                  清理日志
+                  {tr('clear')}
                 </button>
               </div>
             ))}

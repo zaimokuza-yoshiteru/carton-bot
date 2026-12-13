@@ -81,6 +81,82 @@ test('目录和执行共享授权与严格校验，流程的任一工具被禁�
   assert.throws(() => defineTool({ ...writeBase, handler: () => '' }), /confirm/)
 })
 
+test('执行器为同一工具合并翻译与操作岗位，保持原始能力目录和权限', (t) => {
+  const display = { en: { name: 'Example', group: 'Checks' } }
+  const actionDisplay = { en: 'Assign' }
+  const inspect = defineTool({
+    ...base,
+    level: 'read',
+    carton: { ...base.carton, group: '检查', display },
+    handler: () => 'ok'
+  })
+  const assign = defineTool({
+    ...writeBase,
+    confirm: () => ['确认'],
+    handler: () => 'ok',
+    carton: {
+      ...writeBase.carton,
+      group: '检查',
+      actionRole: 'feedback',
+      actionDisplay,
+      display: { en: { description: 'Test tool' }, zh: { name: '样例' } }
+    }
+  })
+  display.en.name = 'Changed'
+  actionDisplay.en = 'Changed'
+  const tools = [inspect, assign]
+  const limited = create(t, { tools })
+  assert.deepEqual(limited.registry().tools[0].actions, [['inspect', '只读检查', 1]])
+  assert.deepEqual(limited.registry().tools[0].display, { en: { name: 'Example', group: 'Checks' } })
+  assert.deepEqual(limited.catalog(), create(t, { tools: [read] }).catalog())
+  const app = create(t, { tools, levels: ['read', 'write'] })
+  assert.deepEqual(app.registry().tools, [
+    {
+      id: 'sample',
+      name: '项目检查',
+      role: 'quality',
+      group: '检查',
+      display: { en: { name: 'Example', group: 'Checks', description: 'Test tool' }, zh: { name: '样例' } },
+      actions: [
+        ['inspect', '只读检查', 1],
+        ['assign', '分派任务', 4, { role: 'feedback', display: { en: 'Assign' } }]
+      ]
+    }
+  ])
+  assert.equal(app.catalog()[1].title, '分派任务')
+  assert.equal(app.catalog()[1].level, 'write')
+  const changed = { ...assign, carton: { ...assign.carton, display: { en: { name: 'Other' } } } }
+  assert.throws(() => new Executor({ tools: [inspect, changed], levels: ['read', 'write'] }), /展示信息冲突/)
+  const other = {
+    ...read,
+    name: 'other',
+    carton: { ...read.carton, tool: 'other', role: 'feedback', label: 'Example' }
+  } as const
+  assert.throws(
+    () => new Executor({ tools: [...tools, other], levels: ['read', 'write'] }),
+    /组内工具名称重复/
+  )
+})
+
+test('SDK 拒绝未知岗位和格式不正确的翻译', () => {
+  for (const metadata of [
+    { role: 'other' },
+    { actionRole: 'other' },
+    { display: { en: 'Text' } },
+    { actionDisplay: { en: ' ' } },
+    { actionDisplay: { en: 'Read', description: 'extra' } }
+  ]) {
+    assert.throws(() =>
+      defineTool({
+        ...base,
+        level: 'read',
+        handler: () => 'ok',
+        carton: Object.assign({}, base.carton, metadata)
+      })
+    )
+  }
+})
+
 test('确认号绑定会话和原始参数，审批时复核目标，禁止并发重放', async (t) => {
   let count = 0,
     target = 'original'

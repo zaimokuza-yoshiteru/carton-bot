@@ -1,6 +1,10 @@
+import { locale, messages } from './i18n'
+import zh from './locales/zh/core'
+import en from './locales/en/core'
 import { registerObservers } from './core/catalog'
 import type { Bridge, State, Task } from './core/runtime'
 
+const t = messages(zh, en)
 export const monitoring = !!document.querySelector('meta[name="carton-monitor"]')
 export let groupKey = 'groups.v1'
 export const hasAssistant = !!document.querySelector('meta[name="carton-assistant"]')
@@ -51,13 +55,13 @@ export type Diagnostics = {
 }
 const storageKey = 'carton.diagnostics.v1'
 let memory: LogRow[] = []
-let storageIssue = ''
+let storageIssue: 'storageRead' | 'storageWrite' | '' = ''
 try {
   const stored = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
   if (Array.isArray(stored))
     memory = stored.filter((item) => item && typeof item.code === 'string').slice(0, 200)
 } catch {
-  storageIssue = '浏览器日志读取失败'
+  storageIssue = 'storageRead'
 }
 
 async function api(path: string, method = 'GET') {
@@ -83,7 +87,7 @@ export function note(code: string, level = 'info', taskId?: string) {
   try {
     localStorage.setItem(storageKey, JSON.stringify(memory))
   } catch {
-    storageIssue = '仅当前页面可见，浏览器日志写入失败'
+    storageIssue = 'storageWrite'
   }
 }
 
@@ -92,21 +96,35 @@ window.addEventListener('unhandledrejection', () => note('ASYNC_ERROR', 'error')
 window.addEventListener('storage-failed', () => note('STORAGE_ERROR', 'error'))
 
 export async function diagnostics(clear = false): Promise<Diagnostics> {
-  if (monitoring) return api('diagnostics', clear ? 'DELETE' : 'GET')
+  if (monitoring) {
+    const data: Diagnostics = await api('diagnostics', clear ? 'DELETE' : 'GET')
+    if (locale() === 'en') {
+      if (data.error === zh.logDamaged) data.error = en.logDamaged
+      if (data.error === zh.logReadOnly) data.error = en.logReadOnly
+      for (const source of data.sources) {
+        if (source.id === 'executor' && source.name === zh.executorSource) source.name = en.executorSource
+        if (source.id === 'chat_entry' && source.name === zh.chatSource) source.name = en.chatSource
+        if (data.template)
+          for (const key of ['teamsFeed', 'outlookFeed', 'toolRunner'] as const)
+            if (source.name === zh[key]) source.name = en[key]
+      }
+    }
+    return data
+  }
   if (clear) {
     localStorage.removeItem(storageKey)
     memory = []
     storageIssue = ''
   }
   return {
-    directory: '浏览器本地存储',
+    directory: t('browserStorage'),
     bytes: new Blob([JSON.stringify(memory)]).size,
     limit: 0,
     rows: [...memory],
     sources: [],
     rejected: 0,
     duplicates: 0,
-    error: storageIssue,
+    error: storageIssue ? t(storageIssue) : '',
     dropped: 0
   }
 }
@@ -115,10 +133,10 @@ export const idle: Task = {
   id: '',
   scenario: 'external',
   number: 0,
-  name: '等待接入',
+  name: t('awaiting'),
   result: '',
   confirmation: undefined,
-  steps: [{ op: 'bot.result', stage: 0, title: '等待接入', summary: '' }],
+  steps: [{ op: 'bot.result', stage: 0, title: t('awaiting'), summary: '' }],
   events: [
     {
       version: 1,
@@ -131,7 +149,7 @@ export const idle: Task = {
       op: 'bot.result',
       status: 'completed',
       type: 'idle',
-      title: '等待接入',
+      title: t('awaiting'),
       summary: ''
     }
   ]
@@ -175,7 +193,7 @@ export function monitorBridge(): Bridge {
     } catch {
       connected = false
       window.dispatchEvent(new Event('monitor-offline'))
-      if (!session) throw Error('无法读取本机服务或工具注册表')
+      if (!session) throw Error(t('offline'))
     }
   }
   async function loop() {

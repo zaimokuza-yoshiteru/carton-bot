@@ -21,6 +21,7 @@ export {
   type Capability,
   type Context
 } from './definitions'
+export type { ActionDisplay, Role, ToolDisplay } from './display'
 
 export type StepEvent = {
   v: 1

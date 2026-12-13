@@ -25,13 +25,22 @@ import { last } from './core/runtime'
 import { chatLanding, type ChatSession } from './assistant'
 import { time, Badge, Modal, waitLabel } from './panels'
 import { Grok } from './avatars/Grok'
+import { messages } from './i18n'
+import zh from './locales/zh/chat'
+import en from './locales/en/chat'
+
+const tr = messages(zh, en)
 
 const starters = [
-  { title: '运行工作台巡检', icon: ListChecks, name: 'workspace_check' },
-  { title: '检查接入状态', icon: Activity, name: 'source_status' },
-  { title: '查看最近失败', icon: FileSearch, name: 'recent_failures' }
+  { icon: ListChecks, name: 'workspace_check' },
+  { icon: Activity, name: 'source_status' },
+  { icon: FileSearch, name: 'recent_failures' }
 ]
-const levels: Record<string, string> = { read: '只读', write: '写入', send: '发送', irreversible: '不可逆' }
+const levels = ['read', 'write', 'send', 'irreversible'] as const
+function levelName(value: string) {
+  const level = levels.find((item) => item === value)
+  return level ? tr(level) : value
+}
 const traceShort = (traceId: string) => traceId.slice(0, 8).toUpperCase()
 type Props = {
   session: ChatSession
@@ -79,7 +88,7 @@ function ParametersForm({
   close: () => void
   fill: (command: string) => void
 }) {
-  const [message, error] = useState('')
+  const [message, error] = useState<{ field: string } | 'commandTooLong'>()
   return (
     <Modal title={cap.title} close={close}>
       <form
@@ -105,11 +114,11 @@ function ParametersForm({
                   args[field.name] = JSON.parse(raw)
               }
             } catch {
-              return error(field.name + ' 需要有效的 JSON。')
+              return error({ field: field.name })
             }
           }
           const command = '/' + cap.name + ' ' + JSON.stringify(args)
-          if (command.length > 1600) return error('指令太长，请缩短参数。')
+          if (command.length > 1600) return error('commandTooLong')
           fill(command)
         }}
       >
@@ -119,17 +128,17 @@ function ParametersForm({
             <strong>{label || name}</strong>
             <small>
               {label && name + ' · '}
-              {required ? '必填' : '选填'}
+              {tr(required ? 'required' : 'optional')}
             </small>
             {kind === 'boolean' || options ? (
               <select name={name} required={required} defaultValue="">
-                <option value="">请选择</option>
+                <option value="">{tr('choose')}</option>
                 {options ? (
                   options.map((value) => <option key={value}>{value}</option>)
                 ) : (
                   <>
-                    <option value="true">是</option>
-                    <option value="false">否</option>
+                    <option value="true">{tr('yes')}</option>
+                    <option value="false">{tr('no')}</option>
                   </>
                 )}
               </select>
@@ -139,16 +148,18 @@ function ParametersForm({
                 required={required}
                 type={kind === 'integer' || kind === 'number' ? 'number' : 'text'}
                 step={kind === 'integer' ? 1 : 'any'}
-                placeholder={kind === 'json' ? '填写 JSON 值' : name}
+                placeholder={kind === 'json' ? tr('jsonValue') : name}
               />
             )}
           </label>
         ))}
-        {message && <p role="alert">{message}</p>}
+        {message && (
+          <p role="alert">{message === 'commandTooLong' ? tr(message) : tr('invalidJson', message)}</p>
+        )}
         <div className="row">
-          <small>{levels[cap.level]} · 发送前可再次修改</small>
+          <small>{tr('editBeforeSending', { level: levelName(cap.level) })}</small>
           <button className="primary" type="submit">
-            填入对话
+            {tr('addToChat')}
           </button>
         </div>
       </form>
@@ -174,11 +185,14 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
   const selected = chosen || data?.running?.traceId || turns.at(-1)?.traceId
   const task = tasks.find((task) => task.traceId === selected)
   const available = data?.capabilities ?? []
-  const changes = Object.keys(levels)
+  const changes = levels
     .filter((level) => level !== 'read' && available.some((cap) => cap.level === level))
-    .map((level) => levels[level])
-    .join('、')
-  const presets = starters.filter((item) => available.some((c) => c.name === item.name))
+    .map((level) => tr(level))
+    .join(tr('levelSeparator'))
+  const presets = starters.flatMap(({ name, icon }) => {
+    const cap = available.find((item) => item.name === name)
+    return cap ? [{ title: cap.title, icon, name }] : []
+  })
   useEffect(() => {
     if (body.current) body.current.scrollTop = body.current.scrollHeight
   }, [turns.length, sending, pending?.id, thinking])
@@ -218,15 +232,15 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
       <div className="approval">
         <strong>
           <ShieldCheck />
-          确认操作 · {tool}
+          {tr('confirmAction', { tool })}
         </strong>
         {details.map((line, i) => (
           <p key={i}>{line}</p>
         ))}
-        <small>{time(expiresAt)} 前有效，仅本次操作</small>
+        <small>{tr('approvalExpires', { time: time(expiresAt) })}</small>
         <div className="inline">
           <button disabled={blocked} onClick={() => send('decide', { id, decision: 'rejected' })}>
-            拒绝
+            {tr('reject')}
           </button>
           <button
             className="primary"
@@ -234,7 +248,7 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
             onClick={() => send('decide', { id, decision: 'approved' })}
           >
             <Check />
-            批准
+            {tr('approve')}
           </button>
         </div>
       </div>
@@ -249,7 +263,7 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
             <strong>{cap.title}</strong>
             <small>{cap.description}</small>
           </span>
-          <em data-read={cap.level === 'read' ? '' : undefined}>{levels[cap.level]}</em>
+          <em data-read={cap.level === 'read' ? '' : undefined}>{levelName(cap.level)}</em>
         </button>
       ))}
     </div>
@@ -268,39 +282,39 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
       >
         <div className="row chat-tools">
           <span>
-            <MessagesSquare /> {turns.length ? '当前对话' : '新对话'}
+            <MessagesSquare /> {tr(turns.length ? 'currentChat' : 'newChat')}
           </span>
           {!!turns.length && (
             <button disabled={blocked || !!pending} onClick={() => setClearing(true)}>
               <Plus />
-              新对话
+              {tr('newChat')}
             </button>
           )}
         </div>
         {clearing && (
           <div className="new-session">
-            清除当前对话？执行轨迹和审计仍保留。
-            <button onClick={() => setClearing(false)}>取消</button>
-            <button onClick={() => send('clear', {})}>确认清除</button>
+            {tr('clearPrompt')}
+            <button onClick={() => setClearing(false)}>{tr('cancel')}</button>
+            <button onClick={() => send('clear', {})}>{tr('confirmClear')}</button>
           </div>
         )}
-        <div className="chat-scroll" ref={body} role="log" aria-label="对话记录">
+        <div className="chat-scroll" ref={body} role="log" aria-label={tr('chatHistory')}>
           {!turns.length && !sending && !thinking ? (
             <div className="chat-welcome">
               <Grok />
-              <h1>{!chatLanding ? '对话需要授权' : '今天想处理什么？'}</h1>
+              <h1>{tr(!chatLanding ? 'accessRequired' : 'welcome')}</h1>
               <p>
                 {!chatLanding
-                  ? '从桌面端或启动终端中的专属链接进入。'
+                  ? tr('openWithAccess')
                   : !data
-                    ? '正在读取本机能力…'
+                    ? tr('loading')
                     : data.model
-                      ? '告诉我你的目标，执行过程可以随时追踪。'
-                      : '从下方选择一项检查，或连接模型后用自然语言提问。'}
+                      ? tr('welcomeWithModel')
+                      : tr('welcomeCommands')}
               </p>
               <div className="starters">
-                {presets.map(({ title, icon: Icon }) => (
-                  <button key={title} disabled={!writable} onClick={() => send('ask', undefined, title)}>
+                {presets.map(({ title, icon: Icon, name }) => (
+                  <button key={name} disabled={!writable} onClick={() => send('ask', undefined, title)}>
                     <Icon />
                     {title}
                   </button>
@@ -337,7 +351,7 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
                         ))}
                       <div className="turn-meta">
                         {t.code === 'AI_ANSWER' || t.code === 'AI_CLARIFY' ? (
-                          <small>{t.code === 'AI_ANSWER' ? '模型答复' : '需要补充'} · 未调用工具</small>
+                          <small>{tr(t.code === 'AI_ANSWER' ? 'modelReply' : 'clarification')}</small>
                         ) : (
                           <Badge status={t.status} />
                         )}
@@ -354,7 +368,7 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
                           {traceShort(t.traceId)}
                         </button>
                         <button onClick={() => inspect(t.traceId)}>
-                          查看日志
+                          {tr('viewLogs')}
                           <ArrowUpRight />
                         </button>
                       </div>
@@ -368,8 +382,10 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
               {thinking && (
                 <div className="thinking">
                   <LoaderCircle />
-                  正在处理…
-                  {data?.running && <button onClick={() => inspect(data.running!.traceId)}>查看日志</button>}
+                  {tr('working')}
+                  {data?.running && (
+                    <button onClick={() => inspect(data.running!.traceId)}>{tr('viewLogs')}</button>
+                  )}
                 </div>
               )}
             </div>
@@ -380,13 +396,13 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
             <div role="alert">
               <CircleAlert />
               {error}
-              <button onClick={refresh}>刷新对话</button>
+              <button onClick={refresh}>{tr('refresh')}</button>
             </div>
           )}
           {data?.dryRun ? (
             <div className="approval-mode" role="status">
               <FlaskConical />
-              演练中，不调用工具
+              {tr('dryRun')}
             </div>
           ) : (
             data &&
@@ -394,7 +410,7 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
             changes && (
               <div className="approval-mode" role="status" data-required={data.approvalRequired}>
                 {data.approvalRequired ? <ShieldCheck /> : <CircleAlert />}
-                新任务 · {changes}操作{data.approvalRequired ? '需审批' : '可直接执行'}
+                {tr(data.approvalRequired ? 'requireApproval' : 'directExecution', { operations: changes })}
               </div>
             )
           )}
@@ -402,8 +418,12 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
             {menu && (
               <div className="cap-menu">
                 <div className="row">
-                  <strong>选择能力，填写参数后发送</strong>
-                  <button className="square" aria-label="关闭能力列表" onClick={() => setMenu(false)}>
+                  <strong>{tr('selectCapability')}</strong>
+                  <button
+                    className="square"
+                    aria-label={tr('closeCapabilities')}
+                    onClick={() => setMenu(false)}
+                  >
                     <X />
                   </button>
                 </div>
@@ -416,15 +436,15 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
               ref={input}
               value={text}
               disabled={!writable}
-              aria-label="输入消息"
+              aria-label={tr('message')}
               placeholder={
                 pending
-                  ? '请先在卡片中批准或拒绝'
+                  ? tr('pendingApproval')
                   : !chatLanding
-                    ? '当前页面仅可查看监控'
+                    ? tr('monitorOnly')
                     : data?.model
-                      ? '输入你的目标，或选择可用能力…'
-                      : '输入指令，或选择可用能力…'
+                      ? tr('goalPlaceholder')
+                      : tr('commandPlaceholder')
               }
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -442,19 +462,19 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
                 disabled={!writable}
               >
                 <Plus />
-                可用能力
+                {tr('capabilities')}
               </button>
               <div className="inline">
                 {text.length > 1400 && <small>{text.length}/1600</small>}
                 <span className="model-mode">
                   <i />
-                  {data?.model ? '模型对话' : chatLanding ? '本机指令' : '未授权'}
+                  {tr(data?.model ? 'modelMode' : chatLanding ? 'localMode' : 'unauthorized')}
                 </span>
                 <button
                   className="chat-send"
                   disabled={!text.trim() || !writable}
                   onClick={() => send()}
-                  aria-label="发送消息"
+                  aria-label={tr('sendMessage')}
                 >
                   <ArrowUp />
                 </button>
@@ -463,7 +483,7 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
           </div>
           <small className="privacy">
             <KeyRound />
-            请勿输入密钥或密码。{data?.model ? '自由对话将发送至已配置的模型。' : '本机指令不调用模型。'}
+            {tr(data?.model ? 'modelPrivacy' : 'localPrivacy')}
           </small>
         </div>
       </div>
@@ -472,7 +492,7 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
           <div className="row">
             <h3>
               <Activity />
-              执行轨迹
+              {tr('trace')}
             </h3>
             {task && <Badge status={last(task).status} task={task} />}
           </div>
@@ -485,38 +505,39 @@ export function Chat({ session, tasks, inspect, locate }: Props) {
                 <span />
                 <ListChecks />
               </div>
-              <strong>等待第一条指令</strong>
-              <p>每轮对话都有独立编号，可查看处理步骤、耗时和关联日志。</p>
+              <strong>{tr('waiting')}</strong>
+              <p>{tr('traceHelp')}</p>
             </div>
           ) : (
             <>
               <button className="trace-id" onClick={() => inspect(selected)}>
-                日志 · {selected}
+                {tr('traceLogs', { id: selected })}
               </button>
               {task ? (
                 <>
                   <Steps task={task} />
                   <button className="locate" onClick={() => locate(task.id)}>
-                    在工作台查看 {task.id}
+                    {tr('locate', { id: task.id })}
                     <ChevronRight />
                   </button>
                 </>
               ) : (
-                <p>当前快照中未找到轨迹，可按编号查看日志。</p>
+                <p>{tr('traceUnavailable')}</p>
               )}
             </>
           )}
         </section>
         <section className="chat-catalog">
           <h3>
-            可用能力<span>{available.length}</span>
+            {tr('capabilities')}
+            <span>{available.length}</span>
           </h3>
           {capabilityList}
-          {!data && <p>授权后查看工具和流程。</p>}
+          {!data && <p>{tr('catalogAccess')}</p>}
         </section>
         <div className="chat-context">
           <Clock3 />
-          对话暂存于本机内存，服务重启后清空
+          {tr('memory')}
         </div>
       </aside>
     </main>

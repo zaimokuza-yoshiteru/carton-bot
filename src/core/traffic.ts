@@ -1,6 +1,11 @@
 import { active, delay, last, update, taskLabel, type State, type Task } from './runtime'
 
-import { roleByNode, roles, type Connector } from './catalog'
+import { nodeFor, roleByNode, roles, type Connector } from './catalog'
+
+import { messages } from '../i18n'
+import zh from '../locales/zh/core'
+import en from '../locales/en/core'
+const t = messages(zh, en)
 
 export function owner(task: Task) {
   return roleByNode.get(pathFor(task, false).at(-1) ?? '')
@@ -15,13 +20,13 @@ export function workload(tasks: Task[]) {
   const running = tasks.filter((task) => last(task).status === 'running').length
   const held = tasks.length - running
   const needs = tasks.some((task) => last(task).status === 'failed')
-    ? '待处理'
-    : tasks.some((task) => taskLabel(task) === '等待中')
-      ? '等待中'
-      : '待确认'
-  if (running && held) return running + ' 运行 · ' + held + ' ' + needs
-  if (held) return held + ' 项' + needs
-  return running > 1 ? running + ' 项并行' : running ? '1 项运行中' : '空闲'
+    ? t('held')
+    : tasks.some((task) => taskLabel(task) === t('waitingExternal'))
+      ? t('waitingExternal')
+      : t('queued')
+  if (running && held) return t('mixed', { running, held, state: needs })
+  if (held) return t('countHeld', { count: held, state: needs })
+  return running ? t(running > 1 ? 'parallel' : 'working', { count: running }) : t('idle')
 }
 
 export function previewTools(tools: Connector[], groups: Map<string, Task[]>, selected: string) {
@@ -34,7 +39,7 @@ export function previewTools(tools: Connector[], groups: Map<string, Task[]>, se
 export function pathFor(task: Task, system: boolean) {
   const path: string[] = []
   for (const event of task.events) {
-    const node = system ? 'stage' + task.steps[event.index].stage : event.nodeId
+    const node = system ? 'stage' + task.steps[event.index].stage : nodeFor(event)
     if (node !== 'bot' && path.at(-1) !== node) path.push(node)
   }
   return path

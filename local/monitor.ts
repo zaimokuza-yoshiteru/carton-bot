@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { focusStep } from '../src/core/focus'
 import type { WaitProgress } from '../executor'
 import type { Status, Task, Trace } from '../src/core/runtime'
 import type { Journal, JournalRow, LogLevel } from './journal'
@@ -221,12 +222,7 @@ export class Monitor {
       task.events.forEach((item, index) => (item.index = index))
       task.truncated = true
     }
-    // Keep the main operation visible when the last step is only a reply or archive.
-    const focus =
-      task.steps.findLast((step) => step.stage === 4) ??
-      task.steps.findLast((step) => step.stage === 1 || step.stage === 3) ??
-      task.steps.findLast((step) => step.stage !== 6) ??
-      task.steps.at(-1)!
+    const focus = focusStep(task.steps)!
     task.name = this.registry.operations.get(focus.op)!.tool + ' · ' + focus.title
     task.revision = ++this.version
     this.tasks.delete(traceId)

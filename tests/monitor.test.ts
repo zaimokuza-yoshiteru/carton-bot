@@ -30,12 +30,84 @@ const row = (eventId: string, traceId = 'a', seq = 1, status = 'running') => ({
 })
 const instance = () => new Monitor(parseRegistry(registry), new Journal(dir()))
 
+test('示例消息接收和反馈共用同一工具，操作岗位与阶段独立，展示信息不能通过事件覆盖', () => {
+  const monitor = instance()
+  const teams = monitor.registry.tools.filter((tool) => tool.id === 'teams')
+  assert.equal(teams.length, 1)
+  const [tool] = teams
+  assert.equal(tool.role, 'inbox')
+  assert.equal(tool.actions.length, 19)
+  for (const locale of ['zh', 'en'] as const) {
+    const text = tool.display?.[locale]
+    assert(text?.name && text.group && text.description)
+    for (const [id, name, stage, options] of tool.actions) {
+      assert(options?.display?.[locale])
+      const operation = monitor.registry.operations.get('teams.' + id)!
+      assert.equal(operation.name, name)
+      assert.equal(operation.stage, stage)
+      assert.equal(operation.role, stage === 6 ? 'feedback' : 'inbox')
+    }
+  }
+  monitor.accept(row('read'))
+  monitor.accept({ ...row('reply', 'a', 2, 'completed'), op: 'teams.teams_send_message' })
+  assert.deepEqual(
+    monitor.tasks.get('a')!.events.map((e) => e.nodeId),
+    ['teams', 'teams']
+  )
+  assert.throws(() => monitor.accept({ ...row('extra'), role: 'feedback' }), /UNSUPPORTED_FIELD/)
+  for (const item of monitor.registry.tools) {
+    assert(item.display?.en?.name && item.display.en.description)
+    if (item.group) assert(item.display.en.group)
+    for (const [, , stage, options] of item.actions) {
+      assert(options?.display?.en)
+      if (stage === 6) assert.equal(options.role, 'feedback')
+    }
+  }
+})
+
+test('展示元数据校验语言、字段、长度和岗位，拒绝越界声明', () => {
+  const check = (fields: object, ...extra: unknown[]) =>
+    parseRegistry({
+      v: 1,
+      sources: [],
+      tools: [
+        { id: 'sample', name: 'Sample', role: 'inbox', actions: [['read', 'Read', 1, ...extra]], ...fields }
+      ]
+    })
+  for (const display of [
+    null,
+    {},
+    { fr: { name: 'Exemple' } },
+    { en: {} },
+    { en: 'Sample' },
+    { zh: { name: '  ' } },
+    { en: { group: 'one//two' } },
+    { zh: { description: 'a'.repeat(257) } },
+    { en: { name: 'Name', role: 'data' } }
+  ])
+    assert.throws(() => check({ display }), /展示信息/)
+  for (const options of [
+    null,
+    {},
+    { role: 'other' },
+    { display: { zh: { name: '错误' } } },
+    { display: { en: 'a'.repeat(65) } },
+    { display: { de: 'Lesen' } },
+    { role: 'feedback', stage: 6 }
+  ])
+    assert.throws(() => check({}, options), /展示信息/)
+  assert.throws(() => check({ actionRole: 'feedback' }), /工具声明/)
+  assert.throws(() => check({}, { role: 'feedback' }, {}), /操作必须/)
+  assert.equal(check({}, { role: 'feedback' }).operations.get('sample.read')?.stage, 1)
+  assert.equal(check({ actions: [['reply', 'Reply', 6]] }).operations.get('sample.reply')?.role, 'inbox')
+})
+
 test('示例注册表可追加工具，拒绝重复操作和无效阶段', () => {
   const tool = JSON.parse(readFileSync(join(root, 'integrations/tool.example.json'), 'utf8'))
-  assert.equal(
-    parseRegistry({ ...registry, tools: [...registry.tools, tool] }).operations.get('ci_build.start')?.stage,
-    4
-  )
+  const combined = parseRegistry({ ...registry, tools: [...registry.tools, tool] })
+  assert.equal(combined.operations.get('ci_build.start')?.stage, 4)
+  assert.deepEqual(combined.tools.at(-1), tool)
+  assert(tool.actions.every((action: unknown[]) => action.length === 3))
   assert.throws(() => parseRegistry({ ...registry, tools: [tool, tool] }))
   assert.throws(() => parseRegistry({ ...registry, tools: [{ ...tool, actions: [['check', '检查', 7]] }] }))
 })
@@ -241,6 +313,43 @@ const layer = (action: string) => ({
   v: 1,
   sources: [{ id: action, name: action }],
   tools: [{ ...forge, actions: [[action, action, 1]] }]
+})
+
+test('分层补充翻译保留原分组，拒绝字段冲突及次岗位的本地化重名', () => {
+  const opts = { home: dir(), template: false }
+  const data = (...tools: object[]) => ({ v: 1, sources: [], tools })
+  const base = {
+    ...forge,
+    display: { en: { group: 'Examples' } },
+    actions: [['reply', '回复', 6, { role: 'feedback', display: { en: 'Reply' } }]]
+  }
+  const extra = {
+    ...forge,
+    display: { en: { name: 'Demo tool' }, zh: { name: '工具' } },
+    actions: [['get', '查询', 1]]
+  }
+  writeFileSync(join(opts.home, 'registry.json'), JSON.stringify(layer('list')))
+  const loaded = loadRegistry(opts, data(extra), data(base)).registry
+  assert.equal(loaded.tools.length, 1)
+  assert.equal(loaded.tools[0].group, forge.group)
+  assert.deepEqual(loaded.tools[0].display, {
+    en: { group: 'Examples', name: 'Demo tool' },
+    zh: { name: '工具' }
+  })
+  assert.deepEqual(loaded.tools[0].actions[1], ['list', 'list', 1])
+  assert.deepEqual(base.display, { en: { group: 'Examples' } })
+  const conflict = { ...extra, display: { en: { group: 'Other' } } }
+  assert.throws(() => loadRegistry(opts, data(conflict), data(base)), /展示信息冲突/)
+  const other = { id: 'other', name: ' DEMO TOOL ', role: 'feedback', actions: [['get', '读取', 1]] }
+  assert.throws(() => loadRegistry(opts, data(extra, other), data(base)), /组内工具名称重复/)
+  assert.throws(
+    () => loadRegistry(opts, data(extra, { ...other, name: 'Forge' }), data(base)),
+    /组内工具名称重复/
+  )
+  assert.equal(
+    loadRegistry(opts, data(extra, { ...other, role: 'data' }), data(base)).registry.tools.length,
+    2
+  )
 })
 
 test('团队、个人和执行器按顺序向同一展示节点添加操作，保留来源且不改写输入', () => {

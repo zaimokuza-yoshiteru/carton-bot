@@ -1,13 +1,30 @@
 import { catalog } from './catalog'
 import { plan, scenarios, repo, revision, type Launch, type Scenario, type Step } from './scenarios'
 
+import { messages } from '../i18n'
+import zh from '../locales/zh/core'
+import en from '../locales/en/core'
+const t = messages(zh, en)
+
 export const labels = {
-  running: '运行中',
-  waiting: '待确认',
-  completed: '已完成',
-  failed: '需重试',
-  blocked: '已拦截',
-  rejected: '已拒绝'
+  get running() {
+    return t('running')
+  },
+  get waiting() {
+    return t('waiting')
+  },
+  get completed() {
+    return t('completed')
+  },
+  get failed() {
+    return t('failed')
+  },
+  get blocked() {
+    return t('blocked')
+  },
+  get rejected() {
+    return t('rejected')
+  }
 }
 export type Status = keyof typeof labels
 export type Trace = {
@@ -48,8 +65,9 @@ export const last = (task: Task) => task.events[task.events.length - 1]
 export function taskLabel(task: Task) {
   const event = last(task)
   if (task.scenario === 'external') {
-    if (event.status === 'failed') return '执行失败'
-    if (event.status === 'waiting' && !event.summary.startsWith('CONFIRM_REQUIRED ·')) return '等待中'
+    if (event.status === 'failed') return t('failedExternal')
+    if (event.status === 'waiting' && !event.summary.startsWith('CONFIRM_REQUIRED ·'))
+      return t('waitingExternal')
   }
   return labels[event.status]
 }

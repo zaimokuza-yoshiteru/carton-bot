@@ -41,6 +41,8 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:4397/v1/events' -ContentTy
 
 eventId 和 traceId 仅允许 1 至 64 位英文字母、数字、连字符、下划线。请使用随机 ID。数字字段最大 2147483647。字段白名单会拒绝正文、任意扩展字段和错误格式。系统无法识别藏在合法标识符里的敏感值，请勿用真实账号、工单标题或业务编号充当 ID。
 
+同一工具可以承担多个岗位。比如样例里的 Teams 在反馈岗位发送消息时，事件仍上报 `teams.teams_send_message`。工作台根据[注册表](integration.md)里的操作配置选择岗位和中英文名称。事件无需携带岗位、名称或语言字段。
+
 ### 三种消息
 
 ```json

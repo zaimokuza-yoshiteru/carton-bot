@@ -1,3 +1,6 @@
+import type { Locale } from '../src/i18n'
+import zh from '../src/locales/zh/service'
+import en from '../src/locales/en/service'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { Executor, type ExecutionResult } from '../executor'
@@ -28,13 +31,20 @@ const ask = state.extend({
 const approval = state.extend({ approvalRequired: z.boolean() })
 const decide = state.extend({ id: z.string().min(1).max(128), decision: z.enum(['approved', 'rejected']) })
 type Session = { turns: Turn[]; busy: boolean; running?: Conversation['running']; lastSeen: number }
-const messages: Record<string, string> = {
-  INVALID_ARGUMENTS: '参数不符合工具定义。请从可用能力中检查字段，再提交。',
-  CAPABILITY_NOT_FOUND: '当前没有这个能力或尚未获得授权。',
-  AI_UNAVAILABLE: '模型不可用，请检查适配器配置和登录状态。本机指令仍可使用。',
-  AI_TIMEOUT: '模型响应超时，本轮没有调用工具。',
-  AI_INVALID_OUTPUT: '模型未给出可验证的操作，本轮没有调用工具。',
-  EXECUTION_FAILED: '未能确认执行结果，请先查看轨迹和审计记录。'
+const errors = new Set([
+  'INVALID_ARGUMENTS',
+  'CAPABILITY_NOT_FOUND',
+  'AI_UNAVAILABLE',
+  'AI_TIMEOUT',
+  'AI_INVALID_OUTPUT',
+  'EXECUTION_FAILED'
+])
+
+// Translate host notices only. Leave model answers, tool results and consent previews verbatim.
+function displayTurn(turn: Turn, language: Locale): Turn {
+  if (language === 'zh' || !Object.hasOwn(en, turn.code)) return turn
+  const suffix = turn.text.includes('不会回滚') ? ' ' + en.priorWrites : ''
+  return { ...turn, text: en[turn.code as keyof typeof en] + suffix }
 }
 
 export function withChat(registry: ReturnType<Executor['registry']>) {
@@ -45,12 +55,13 @@ export function withChat(registry: ReturnType<Executor['registry']>) {
       ...registry.tools,
       {
         id: 'carton_chat',
-        name: '对话助手',
+        name: zh.assistant,
+        display: { en: { name: en.assistant } },
         role: 'insight',
         actions: [
-          ['ask', '接收问题', 0],
-          ['plan', '选择能力', 2],
-          ['answer', '回应问题', 6]
+          ['ask', zh.ask, 0, { display: { en: en.ask } }],
+          ['plan', zh.plan, 2, { display: { en: en.plan } }],
+          ['answer', zh.answer, 6, { display: { en: en.answer } }]
         ]
       }
     ]
@@ -68,6 +79,8 @@ export class Assistant {
     private monitor: Monitor,
     private policy: {
       readonly approvalRequired: boolean
+      language(): Locale
+      operations: ReadonlyMap<string, string>
       readonly dryRun: boolean
       setApproval(required: boolean): void
     },
@@ -75,14 +88,29 @@ export class Assistant {
   ) {}
 
   private view(session: Session): Conversation {
+    const language = this.policy.language()
+    const words = language === 'en' ? en : zh
     return {
-      turns: session.turns,
+      turns: session.turns.map((turn) => displayTurn(turn, language)),
       model: !!this.model,
       dryRun: this.policy.dryRun,
       approvalRequired: this.policy.approvalRequired,
       busy: session.busy,
       running: session.running,
-      capabilities: this.executor.catalog().map(({ input, ...cap }) => ({ ...cap, fields: fields(input) }))
+      capabilities: this.executor.catalog().map(({ input, ...cap }) => {
+        const op = this.policy.operations.get(cap.name)
+        const action = op && this.monitor.registry.operations.get(op)
+        const builtin =
+          cap.name === 'workspace_check' || cap.name === 'source_status' || cap.name === 'recent_failures'
+            ? cap.name
+            : undefined
+        return {
+          ...cap,
+          fields: fields(input),
+          title: (action && action.display?.[language]) || (builtin ? words[builtin] : cap.title),
+          description: builtin ? words[`${builtin}_help`] : cap.description
+        }
+      })
     }
   }
 
@@ -105,7 +133,7 @@ export class Assistant {
       if (!session.busy && turn.pending && turn.pending.expiresAt <= now) {
         turn.pending = undefined
         turn.status = 'rejected'
-        turn.text = '确认已过期，当前步骤未执行。已完成的步骤不会回滚，请先核对记录。'
+        turn.text = zh.CONFIRM_EXPIRED + zh.priorWrites
         turn.code = 'CONFIRM_EXPIRED'
       }
     }
@@ -138,7 +166,7 @@ export class Assistant {
       if (!data.success || !waiting?.pending || waiting.pending.id !== data.data.id)
         throw new InputError('INVALID_CONFIRMATION', 409)
       waiting.pending = undefined
-      waiting.text = '正在处理确认结果…'
+      waiting.text = zh.processing
       action = this.executor
         .decide(data.data.id, data.data.decision, sessionId)
         .then((result) => this.apply(waiting, result))
@@ -146,7 +174,7 @@ export class Assistant {
           this.apply(waiting, {
             traceId: waiting.traceId,
             status: 'failed',
-            text: messages.EXECUTION_FAILED,
+            text: zh.EXECUTION_FAILED,
             code: 'EXECUTION_FAILED'
           })
         )
@@ -217,7 +245,8 @@ export class Assistant {
         this.executor.catalog(),
         (entry) => this.executor.validate(entry),
         this.model,
-        this.controller.signal
+        this.controller.signal,
+        this.policy.language()
       )
       if (intent.type === 'answer' || intent.type === 'clarify') {
         turn.text = intent.type === 'answer' ? intent.text : intent.question
@@ -241,10 +270,10 @@ export class Assistant {
     } catch (error) {
       turn.status = 'failed'
       turn.code =
-        !turn.action && error instanceof Error && Object.hasOwn(messages, error.message)
+        !turn.action && error instanceof Error && errors.has(error.message)
           ? error.message
           : 'EXECUTION_FAILED'
-      turn.text = messages[turn.code]
+      turn.text = zh[turn.code as keyof typeof zh]
       const last = this.monitor.tasks.get(traceId)?.events.at(-1)
       if (last?.status === 'running' || last?.status === 'waiting') {
         seq = last.sequence

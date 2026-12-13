@@ -3,11 +3,19 @@ import { CrewDesk, type DeskProps } from './Crew'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Play, X, ArrowRight, Layers, Search } from 'lucide-react'
 import { connectors, stages } from './core/catalog'
+import { exampleText } from './core/examples'
 import { scenarios, type Launch } from './core/scenarios'
 import { labels, last, taskLabel, type Task, type Status, type Trace } from './core/runtime'
 import { Icon, stageIcons } from './icons'
+import { locale, messages } from './i18n'
+import zh from './locales/zh/network'
+import en from './locales/en/network'
 
-export const time = (timestamp: number) => new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
+const t = messages(zh, en)
+
+const dateLocale = () => (locale() === 'zh' ? 'zh-CN' : 'en-US')
+export const time = (timestamp: number) =>
+  new Date(timestamp).toLocaleTimeString(dateLocale(), { hourCycle: 'h23' })
 export const source = (task: Task) => task.events[0].nodeId
 
 export function waitLabel({ polls, elapsedMs }: NonNullable<Trace['wait']>) {
@@ -15,20 +23,23 @@ export function waitLabel({ polls, elapsedMs }: NonNullable<Trace['wait']>) {
   const minutes = Math.floor(seconds / 60)
   const duration =
     minutes >= 60
-      ? Math.floor(minutes / 60) + ' 小时 ' + (minutes % 60) + ' 分钟'
+      ? t('durationHours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
       : minutes
-        ? minutes + ' 分钟'
+        ? t('durationMinutes', { minutes })
         : seconds
-          ? seconds + ' 秒'
-          : '不足 1 秒'
-  return '已检查 ' + polls + ' 次 · 等待' + (seconds ? ' ' : '') + duration
+          ? t('interval', { count: seconds })
+          : t('durationBrief')
+  return t(polls === 1 ? 'waitingOnce' : 'waiting', {
+    count: polls,
+    duration: locale() === 'zh' && seconds ? ' ' + duration : duration
+  })
 }
 
 export function Badge({ status, task }: { status: Status; task?: Task }) {
   return (
     <span className={'badge ' + status}>
       <i />
-      {task ? taskLabel(task) : monitoring && status === 'failed' ? '执行失败' : labels[status]}
+      {task ? taskLabel(task) : monitoring && status === 'failed' ? t('failed') : labels[status]}
     </span>
   )
 }
@@ -53,6 +64,7 @@ export function Modal({
   return (
     <dialog
       ref={dialog}
+      aria-label={title}
       className={wide ? 'wide' : ''}
       onCancel={(event) => {
         event.preventDefault()
@@ -65,7 +77,7 @@ export function Modal({
       <div className="modal">
         <div className="row">
           <h2>{title}</h2>
-          <button className="square" aria-label="关闭" onClick={close}>
+          <button className="square" aria-label={t('close')} onClick={close}>
             <X />
           </button>
         </div>
@@ -78,10 +90,10 @@ export function Modal({
 export function Lab({ launch, remaining }: { launch: (scenario: Launch) => void; remaining: number }) {
   return (
     <>
-      <p>选择一个场景启动模拟任务。所有数据均为虚构，不连接外部服务。</p>
+      <p>{t('chooseScenario')}</p>
       <button className="batch" disabled={remaining < 3} onClick={() => launch('workflows')}>
         <Layers />
-        并行模拟应用部署、异常排查、每日同步
+        {t('simulateWorkflows')}
         <ArrowRight />
       </button>
       <div className="lab">
@@ -89,8 +101,8 @@ export function Lab({ launch, remaining }: { launch: (scenario: Launch) => void;
           <button key={key} disabled={!remaining} onClick={() => launch(key as Launch)}>
             <Icon id={icon} />
             <div>
-              <strong>{title}</strong>
-              <p>{description}</p>
+              <strong>{exampleText(title, locale())}</strong>
+              <p>{exampleText(description, locale())}</p>
             </div>
             <Play size={15} />
           </button>
@@ -98,10 +110,10 @@ export function Lab({ launch, remaining }: { launch: (scenario: Launch) => void;
       </div>
       <button className="batch" disabled={remaining < 3} onClick={() => launch('parallel')}>
         <Layers />
-        并行启动 PR、邮件、Jira 三个任务
+        {t('simulateParallel')}
         <ArrowRight />
       </button>
-      {remaining < 3 && <p>最多同时保留 30 个未处理任务，请先处理待确认或失败任务。</p>}
+      {remaining < 3 && <p>{t('taskLimit')}</p>}
     </>
   )
 }
@@ -116,33 +128,34 @@ export function History({ tasks, replay }: { tasks: Task[]; replay: (task: Task)
   )
   return (
     <>
-      <p>选取一段已记录的轨迹进行回放。回放不会执行工具，也不会暂停后台任务。</p>
+      <p>{t('historyHint')}</p>
       <label className="search">
         <Search />
         <input
           type="search"
-          aria-label="搜索任务历史"
-          placeholder="搜索任务、编号或状态"
+          aria-label={t('searchHistory')}
+          placeholder={t('historyPlaceholder')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
       <div className="history">
-        {filtered.length === 0 && <p>没有匹配的记录</p>}
+        {filtered.length === 0 && <p>{t('noHistory')}</p>}
         {filtered.map((task) => (
           <button key={task.id} onClick={() => replay(task)}>
             <Icon id={source(task)} size={25} />
             <div>
               <strong>{task.name}</strong>
               <p>
-                {task.id}　{new Date(task.events[0].timestamp).toLocaleString('zh-CN', { hour12: false })} ·{' '}
-                {task.events.length} 条事件
+                {task.id} ·{' '}
+                {new Date(task.events[0].timestamp).toLocaleString(dateLocale(), { hourCycle: 'h23' })} ·{' '}
+                {t(task.events.length === 1 ? 'oneEvent' : 'events', { count: task.events.length })}
               </p>
             </div>
             <Badge status={last(task).status} task={task} />
             <span className="replay-link">
               <Play />
-              回放
+              {t('replay')}
             </span>
           </button>
         ))}
@@ -152,14 +165,14 @@ export function History({ tasks, replay }: { tasks: Task[]; replay: (task: Task)
 }
 
 const stageInfo = [
-  '采集器产生事件，保留消息来源、时间和可去重标识。',
-  '聚合补充消息、引用链与同一业务对象的资料。',
-  '模型提出意图与计划。读取 PR 不等于已完成代码审查。',
-  '等待确认本次操作的版本、环境或批次。拒绝后任务终止。',
-  monitoring ? '记录执行器正在处理的工具操作。' : '对确认范围内的审批、发布或跑批进行模拟。',
-  '核对审批状态、测试结果、日志或数据差异。',
-  '核验后引用原消息回复。反馈失败只重试反馈。'
-]
+  'collectInfo',
+  'contextInfo',
+  'analysisInfo',
+  'approvalInfo',
+  monitoring ? 'executionInfo' : 'simulationInfo',
+  'verifyInfo',
+  'feedbackInfo'
+] as const
 
 export function Directory({ id, select, tasks, launch, configure }: DeskProps) {
   const node = connectors.find((connector) => connector.id === id)
@@ -169,7 +182,7 @@ export function Directory({ id, select, tasks, launch, configure }: DeskProps) {
       <div className="stage-info">
         <Icon id={stageIcons[index]} size={42} />
         <h3>{stages[index]}</h3>
-        <p>{stageInfo[index]}</p>
+        <p>{t(stageInfo[index])}</p>
         {tasks
           .filter((task) => task.steps[last(task).index].stage === index)
           .slice(0, 5)

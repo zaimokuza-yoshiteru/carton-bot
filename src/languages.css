@@ -1,0 +1,114 @@
+/* The workspace and simulator share the header. Leave room for longer labels. */
+header .right,
+header nav button {
+  white-space: nowrap;
+}
+.tracks {
+  container-type: inline-size;
+}
+:lang(en) .track-heading > span {
+  font-size: 11px;
+  width: auto;
+}
+@container (max-width: 620px) {
+  :lang(en) .track-heading > span[data-stage] {
+    font-size: 0;
+  }
+  :lang(en) .track-heading > span[data-stage]::after {
+    content: attr(data-stage);
+    font-size: 11px;
+  }
+}
+@media (min-width: 741px) {
+  :lang(en) .matrix-row {
+    grid-template-columns: 148px repeat(var(--columns), minmax(112px, 1fr));
+  }
+  :lang(en) .matrix-role {
+    text-align: left;
+  }
+  :lang(en) .matrix .cell {
+    font-size: 12px;
+  }
+}
+@media (max-width: 460px) {
+  :lang(en) .matrix .cell {
+    width: calc((100% - 5px) / 2);
+  }
+}
+@media (max-width: 1300px) {
+  .right .simulation {
+    display: none;
+  }
+}
+@media (max-width: 1160px) {
+  header .monitor-state {
+    display: none;
+  }
+}
+@media (max-width: 1024px) {
+  header nav {
+    gap: 2px;
+    margin-left: 8px;
+  }
+  header nav button {
+    padding-inline: 6px;
+  }
+  header .right {
+    gap: 4px;
+  }
+}
+@media (min-width: 741px) and (max-width: 960px) {
+  header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  header {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 860px) {
+  header nav svg {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  header nav {
+    margin: 0;
+  }
+  header nav button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 540px) {
+  .app:not(.monitoring) header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .app:not(.monitoring) header .right .primary,
+  header .right .demo-button {
+    padding-inline: 6px;
+  }
+  .map-index {
+    display: none;
+  }
+}
+@media (max-width: 415px) {
+  .right .primary svg,
+  .right .demo-button svg {
+    display: none;
+  }
+  header .right .square,
+  header .right .pause {
+    width: 28px;
+  }
+  header .right button {
+    font-size: 12px;
+  }
+  header nav button {
+    padding-inline: 2px;
+    font-size: 12px;
+  }
+  .app header {
+    padding-inline: 8px;
+  }
+}

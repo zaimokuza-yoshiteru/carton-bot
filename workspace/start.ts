@@ -1,3 +1,4 @@
+import type { Locale } from '../src/i18n'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -19,10 +20,11 @@ export type WorkspaceOptions = RegistryOptions & {
 
 function compose(
   { home = defaultHome, plugin = team, model, ...options }: WorkspaceOptions,
-  getMonitor: () => Monitor
+  getMonitor: () => Monitor,
+  language: () => Locale = () => 'zh'
 ) {
   const settings = personalSettings(home)
-  const builtins = workspaceTools(getMonitor)
+  const builtins = workspaceTools(getMonitor, language)
   const additions = plugin.tools ?? []
   for (const { carton } of additions)
     if (isWorkspaceToolId(carton.tool)) throw Error('工具 ID 为工作台保留 ' + carton.tool)
@@ -58,6 +60,8 @@ export function checkWorkspace(input: WorkspaceOptions = {}) {
 export async function startWorkspace(input: WorkspaceOptions = {}) {
   let monitor: Monitor
   let assistant: Assistant
+  const submitted = new AsyncLocalStorage<{ approvalRequired: boolean; language: Locale }>()
+  const language = () => submitted.getStore()?.language ?? 'zh'
   const {
     home,
     options,
@@ -65,14 +69,16 @@ export async function startWorkspace(input: WorkspaceOptions = {}) {
     registry,
     selected,
     approvalRequired
-  } = compose(input, () => monitor)
+  } = compose(input, () => monitor, language)
   mkdirSync(home, { recursive: true, mode: 0o700 })
   // A model may still be planning when a second window changes the preference.
   // Capture the policy at submission, before any asynchronous planning starts.
-  const submitted = new AsyncLocalStorage<boolean>()
+
   const policy = {
     approvalRequired,
     dryRun: !!config.dryRun,
+    language,
+    operations: new Map(config.tools.map((tool) => [tool.name, tool.carton.tool + '.' + tool.carton.action])),
     setApproval(required: boolean) {
       saveApproval(home, required)
       this.approvalRequired = required
@@ -80,7 +86,7 @@ export async function startWorkspace(input: WorkspaceOptions = {}) {
   }
   const executor = new Executor({
     ...config,
-    approvalRequired: () => submitted.getStore() ?? policy.approvalRequired,
+    approvalRequired: () => submitted.getStore()?.approvalRequired ?? policy.approvalRequired,
     database: join(home, 'executor.sqlite'),
     onWait: (progress) => monitor.waitProgress(progress),
     report: (step) => {
@@ -108,7 +114,10 @@ export async function startWorkspace(input: WorkspaceOptions = {}) {
           monitor = service
           assistant = new Assistant(executor, service, policy, selected)
         },
-        handle: (path, input) => submitted.run(policy.approvalRequired, () => assistant.handle(path, input)),
+        handle: (path, input, _service, language) =>
+          submitted.run({ approvalRequired: policy.approvalRequired, language }, () =>
+            assistant.handle(path, input)
+          ),
         close
       }
     })
