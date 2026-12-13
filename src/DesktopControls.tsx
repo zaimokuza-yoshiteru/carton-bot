@@ -1,9 +1,20 @@
 import { useEffect, useState } from 'react'
-import { Bell, BellOff, ChevronRight, CircleAlert, CircleCheck, Clock3, Info, PawPrint } from 'lucide-react'
+import {
+  CalendarDays,
+  ClipboardCheck,
+  Bell,
+  BellOff,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  Clock3,
+  Info,
+  PawPrint
+} from 'lucide-react'
 import { Grok } from './avatars/Grok'
 import { Modal } from './panels'
 import { read } from './client'
-import type { DesktopBridge, DesktopState } from './core/desktop'
+import { openAlert, type DesktopBridge, type DesktopState, type AlertItem } from './core/desktop'
 import { messages, type Locale } from './i18n'
 import zh from './locales/zh/desktop'
 import en from './locales/en/desktop'
@@ -24,6 +35,18 @@ export function DesktopControls({
 }) {
   const [state, setState] = useState<DesktopState>()
   const [open, setOpen] = useState(false)
+  const [preview, setPreview] = useState<AlertItem | null>()
+  useEffect(() => {
+    setPreview(undefined)
+  }, [open, language])
+  useEffect(() => {
+    const offReview = desktop.onReview(() => setOpen(false))
+    const offSummary = desktop.onSummary(() => setOpen(false))
+    return () => {
+      offReview()
+      offSummary()
+    }
+  }, [desktop])
   const [expired, setExpired] = useState(false)
   const [seen, setSeen] = useState('')
   function sync() {
@@ -67,6 +90,11 @@ export function DesktopControls({
     desktop.showPet()
     setOpen(false)
   }
+  function visit(item: AlertItem) {
+    setOpen(false)
+    openAlert(desktop, item)
+  }
+  const { daily, pending } = state
   const status = state.delivery
   const problem = status === 'failed' || status === 'notAllowed' || status === 'unavailable'
   const hint = status === 'failed' ? 'failedDelivery' : status === 'idle' ? 'testHint' : status
@@ -78,6 +106,7 @@ export function DesktopControls({
       <button
         className="square alerts-open"
         aria-label={t('center')}
+        aria-description={pending.length ? t('pending', { count: pending.length }) : undefined}
         title={t(problem ? hint : 'center')}
         onClick={() => {
           setExpired(false)
@@ -85,11 +114,32 @@ export function DesktopControls({
         }}
       >
         {muted ? <BellOff /> : <Bell />}
-        {!muted && (problem || (last && last !== seen)) && <i data-error={problem} />}
+        {pending.length > 0 ? (
+          <span className="alert-badge" title={t('pending', { count: pending.length })}>
+            {pending.length}
+          </span>
+        ) : (
+          !muted && (problem || (last && last !== seen)) && <i data-error={problem} />
+        )}
       </button>
       {open && (
         <Modal title={t('center')} close={() => setOpen(false)}>
           <div className="alert-center">
+            {pending.length > 0 && (
+              <section className="alert-pending">
+                <strong>{t('pending', { count: pending.length })}</strong>
+                {pending.map((item) => (
+                  <button key={item.id} onClick={() => visit(item)}>
+                    <ClipboardCheck size={17} />
+                    <span>
+                      {item.taskId} · {item.body}
+                    </span>
+                    <small>{t('until', { time: time(item.expiresAt!) })}</small>
+                    <ChevronRight size={15} />
+                  </button>
+                ))}
+              </section>
+            )}
             <button className="alert-launch" onClick={enter}>
               <Grok />
               <span>
@@ -98,18 +148,22 @@ export function DesktopControls({
               </span>
               <ChevronRight />
             </button>
-            {(['enabled', 'progress'] as const).map((key) => (
+            {(['autoHide', 'enabled', 'progress'] as const).map((key) => (
               <div className="alert-option" key={key}>
                 <div>
                   <strong>{t(key)}</strong>
-                  <small>{t(key === 'enabled' ? 'enabledHint' : 'progressHint')}</small>
+                  <small>
+                    {t(
+                      key === 'enabled' ? 'enabledHint' : key === 'autoHide' ? 'autoHideHint' : 'progressHint'
+                    )}
+                  </small>
                 </div>
                 <button
                   role="switch"
                   aria-checked={state[key]}
                   aria-label={t(key)}
                   disabled={key === 'progress' && !state.enabled}
-                  onClick={() => desktop[key === 'enabled' ? 'enable' : 'progress'](!state[key])}
+                  onClick={() => desktop[key === 'enabled' ? 'enable' : key](!state[key])}
                 >
                   <span />
                 </button>
@@ -122,6 +176,62 @@ export function DesktopControls({
                   {t(quiet ? 'resume' : 'pause')}
                 </button>
                 {quiet && <small>{t('paused', { time: time(state.quietUntil) })}</small>}
+              </div>
+            )}
+            {daily && (
+              <div className="alert-daily">
+                <div className="alert-option">
+                  <div>
+                    <strong>{t('summary')}</strong>
+                    <small>{t('dailyHint')}</small>
+                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={daily.enabled}
+                    aria-label={t('summary')}
+                    disabled={!state.enabled}
+                    onClick={() => desktop.schedule(!daily.enabled, daily.time)}
+                  >
+                    <span />
+                  </button>
+                </div>
+                <div className="alert-time">
+                  {daily.enabled && (
+                    <input
+                      aria-label={t('dailyTime')}
+                      type="time"
+                      value={daily.time}
+                      disabled={!state.enabled}
+                      onChange={(event) => desktop.schedule(true, event.target.value)}
+                    />
+                  )}
+                  <button
+                    className="alert-preview"
+                    aria-expanded={preview !== undefined}
+                    onClick={() =>
+                      preview === undefined
+                        ? desktop.preview().then(
+                            (item) => setPreview(item ?? null),
+                            () => setPreview(null)
+                          )
+                        : setPreview(undefined)
+                    }
+                  >
+                    <CalendarDays size={15} />
+                    {t('preview')}
+                  </button>
+                </div>
+                {preview === null && <small role="alert">{t('previewFailed')}</small>}
+                {preview && (
+                  <button className="alert-report" onClick={() => visit(preview)}>
+                    <span>
+                      <strong>{preview.body}</strong>
+                      {preview.usage && <small>{preview.usage}</small>}
+                    </span>
+                    <small>{t('details')}</small>
+                    <ChevronRight size={15} />
+                  </button>
+                )}
               </div>
             )}
             <div className="alert-test">
@@ -151,18 +261,15 @@ export function DesktopControls({
             <div className="alert-rows">
               {!state.history.length && <small>{t('empty')}</small>}
               {state.history.map((item) => {
-                const Icon = icons[item.level]
+                const Icon = item.date ? CalendarDays : icons[item.level]
                 return (
                   <button
                     key={item.id}
                     data-task={item.taskId}
                     data-kind={item.level}
-                    disabled={!item.taskId}
+                    disabled={!item.taskId && !item.date}
                     title={item.taskId ? t('go', { id: item.taskId }) : undefined}
-                    onClick={() => {
-                      setOpen(false)
-                      desktop.showWorkspace(item.taskId)
-                    }}
+                    onClick={() => visit(item)}
                   >
                     <Icon />
                     <span>

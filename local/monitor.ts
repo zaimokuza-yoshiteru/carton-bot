@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { Ledger, validDate } from './ledger'
 import { addUsage, parseUsage, type Notice, type Usage, type UsageSummary } from '../src/core/activity'
 import { focusStep } from '../src/core/focus'
 import type { WaitProgress } from '../executor'
@@ -15,7 +16,8 @@ const maxDone = 40
 const maxSteps = 24
 const maxKeys = 20000
 const maxAge = 30 * 60 * 1000
-const isOpen = (status: Status) => status === 'running' || status === 'waiting'
+const isOpen = (status: Status): status is 'running' | 'waiting' =>
+  status === 'running' || status === 'waiting'
 const last = (task: Task) => task.events.at(-1)!
 const matches = (pattern: RegExp, text: unknown): text is string =>
   typeof text === 'string' && pattern.test(text)
@@ -124,7 +126,7 @@ export class Monitor {
   number = 0
   tasks = new Map<string, MonitoredTask>()
   private readonly waitActivity = new WeakMap<Trace, number>()
-  private readonly measurements = new WeakMap<MonitoredTask, Map<string, UsageSummary>>()
+  private usageFailed = false
   private readonly notices = new Set<(notice: Notice) => void>()
   seen = new Set<string>()
   keyWindow: string[] = []
@@ -139,7 +141,8 @@ export class Monitor {
   constructor(
     readonly registry: Registry,
     readonly journal: Journal,
-    readonly options = { template: false, registryOrigin: 'empty' }
+    readonly options = { template: false, registryOrigin: 'empty' },
+    private readonly ledger = new Ledger()
   ) {
     for (const [id, source] of registry.sources) {
       this.health.set(id, { ...source, polls: 0, items: 0, errors: 0, lastSeen: 0, lastPoll: 0, steps: 0 })
@@ -206,44 +209,76 @@ export class Monitor {
     }
   }
 
-  // Accounting is optional. A bad adapter measurement must not change a tool's outcome.
-  recordUsage(traceId: string, source: string, usage: UsageSummary) {
+  // A recent automation can survive a restart or outlive the live trace list.
+  usageFor(traceId: string) {
+    if (this.usageFailed) return
     const task = this.tasks.get(traceId)
-    if (!task || !this.registry.sources.has(source) || !isRecord(usage)) return
-    const { partial, ...metrics } = usage
-    const parsed: UsageSummary | undefined = parseUsage(metrics)
-    if (!parsed) return
-    if (partial === true) parsed.partial = true
-    this.measure(task, source, parsed)
+    if (task) return task.usage
+    try {
+      return this.ledger.snapshot(traceId)
+    } catch {
+      // Reading optional counters must not affect an execution receipt.
+      return undefined
+    }
   }
 
-  private measure(task: MonitoredTask, source: string, usage: UsageSummary, attachedToStep = false) {
-    const sources = this.measurements.get(task) ?? new Map<string, UsageSummary>()
-    const previous = sources.get(source)
-    const next: UsageSummary = { ...previous }
-    for (const key of ['inputTokens', 'outputTokens', 'totalTokens', 'acu'] as const) {
-      const amount = usage[key]
-      if (amount !== undefined) next[key] = Math.max(amount, next[key] ?? 0)
+  daily(date?: string) {
+    if (date !== undefined && !validDate(date)) throw new InputError('INVALID_DATE')
+    if (this.usageFailed) throw new InputError('USAGE_UNAVAILABLE', 503)
+    try {
+      return this.ledger.daily(date)
+    } catch {
+      throw new InputError('USAGE_UNAVAILABLE', 503)
     }
-    if (usage.totalTokens !== undefined && usage.totalTokens === next.totalTokens) {
-      if (usage.partial) next.partial = true
-      else delete next.partial
+  }
+
+  // Trusted model adapters can combine measurements across attempts. The event API
+  // still accepts exactly one pair per sample and cannot assign a different source.
+  recordUsage(traceId: string, source: string, usage: UsageSummary, demo = false) {
+    const task = this.tasks.get(traceId)
+    if (!task || !this.registry.sources.has(source) || !isRecord(usage)) return
+    const { partial, meters, ...metrics } = usage
+    let parsed: UsageSummary | undefined = parseUsage(metrics)
+    if (Object.keys(metrics).length && !parsed) return
+    if (meters !== undefined) {
+      if (!Array.isArray(meters)) return
+      for (const meter of meters) {
+        const sample = parseUsage(meter)
+        if (!sample?.unit) return
+        parsed = addUsage(parsed, sample)
+      }
     }
-    if (
-      previous &&
-      previous.partial === next.partial &&
-      previous.totalTokens === next.totalTokens &&
-      previous.inputTokens === next.inputTokens &&
-      previous.outputTokens === next.outputTokens &&
-      previous.acu === next.acu
-    )
-      return
-    sources.set(source, next)
-    this.measurements.set(task, sources)
-    let total: UsageSummary | undefined
-    for (const value of sources.values()) total = addUsage(total, value)
-    task.usage = total
-    if (!attachedToStep) task.revision = ++this.version
+    if (!parsed) return
+    if (partial === true) parsed.partial = true
+    this.measure(task, source, Date.now(), parsed, false, demo)
+  }
+
+  private measure(
+    task: MonitoredTask,
+    source: string,
+    now: number,
+    usage?: UsageSummary,
+    step = false,
+    demo = false
+  ) {
+    const { status, nodeId } = last(task)
+    const outcome = step && !isOpen(status) ? status : undefined
+    try {
+      const changed =
+        (usage || outcome) &&
+        this.ledger.record(task.traceId, source, nodeId, now, usage, outcome, demo || this.options.template)
+      // A flow resumed after a restart keeps its cumulative totals, even if the first new step has no usage.
+      if (changed || (step && task.events.length === 1)) {
+        task.usage = this.ledger.snapshot(task.traceId)
+        if (!step) task.revision = ++this.version
+      }
+    } catch {
+      // Never retry a tool just because accounting failed. Refuse incomplete reports for this session.
+      if (!this.usageFailed) this.system('USAGE_STORE_FAILED', 'error')
+      this.usageFailed = true
+      return false
+    }
+    return true
   }
 
   accept(input: unknown, now = Date.now()) {
@@ -257,10 +292,23 @@ export class Monitor {
     }
     if (kind === 'usage' || kind === 'notify') {
       const task = this.tasks.get(event.traceId)
-      if (!task) throw new InputError('UNKNOWN_TRACE', 409)
+      if (!task) {
+        if (kind !== 'usage') throw new InputError('UNKNOWN_TRACE', 409)
+        try {
+          const tool = this.ledger.finishedTool(event.traceId)
+          if (!tool) throw new InputError('UNKNOWN_TRACE', 409)
+          this.ledger.record(event.traceId, source, tool, now, event.usage, undefined, this.options.template)
+        } catch (error) {
+          if (error instanceof InputError) throw error
+          throw new InputError('USAGE_UNAVAILABLE', 503)
+        }
+        this.remember(key)
+        return { duplicate: false }
+      }
+      if (kind === 'usage') {
+        if (!this.measure(task, source, now, event.usage)) throw new InputError('USAGE_UNAVAILABLE', 503)
+      } else this.publish(task, { level: event.level, code, count: event.count })
       this.remember(key)
-      if (kind === 'usage') this.measure(task, source, event.usage)
-      else this.publish(task, { level: event.level, code, count: event.count })
       return { duplicate: false, taskId: task.id }
     }
     const level =
@@ -273,7 +321,7 @@ export class Monitor {
     if (kind === 'step') {
       const { usage, count, ...step } = event
       const updated = this.updateTask(step, this.registry.operations.get(event.op)!, now)
-      if (usage) this.measure(updated, source, usage, true)
+      this.measure(updated, source, now, usage, true)
       row = { ...step, time: now, level, taskId: updated.id }
       health.steps++
     } else row = { ...event, time: now, level }
@@ -398,6 +446,7 @@ export class Monitor {
         event.summary = 'TRACE_EXPIRED · 30 分钟未更新'
         event.title = '轨迹超时'
         task.revision = ++this.version
+        this.measure(task, event.eventId.split(':')[0], now, undefined, true)
         this.system('TRACE_EXPIRED', 'warn', { traceId: task.traceId, taskId: task.id })
         this.publish(task, { level: 'failure', phase: 'blocked', code: 'TRACE_EXPIRED' })
       }

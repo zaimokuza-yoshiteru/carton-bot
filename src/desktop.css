@@ -18,7 +18,7 @@
   color: var(--red);
 }
 .app dialog:has(.alert-center) {
-  width: min(508px, 94vw);
+  width: min(536px, 94vw);
   white-space: normal;
 }
 .app dialog:has(.alert-center) .modal {
@@ -34,7 +34,21 @@
   font-size: 14px;
   margin-top: 16px;
   text-align: left;
-  gap: 14px;
+  gap: 13px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  margin-right: -12px;
+}
+.alert-center > * {
+  flex-shrink: 0;
+}
+.alert-center > strong,
+.alert-center > .alert-option {
+  display: flex;
+}
+.alert-center > .alert-option {
+  align-items: center;
 }
 .alert-center strong {
   font-weight: 620;
@@ -55,7 +69,7 @@
   white-space: normal;
   padding: 0;
 }
-.app .alert-launch {
+.app .alert-center .alert-launch {
   display: flex;
   background: var(--pale);
   gap: 11px;
@@ -139,8 +153,6 @@
   color: var(--red);
 }
 .alert-rows {
-  overflow: auto;
-  overscroll-behavior: contain;
   margin: -7px -5px 0;
   min-height: 48px;
 }
@@ -193,4 +205,77 @@
   .app header:has(.alerts-open) .monitor-state {
     display: none;
   }
+}
+
+.alert-badge {
+  position: absolute;
+  right: 0;
+  top: 0;
+  background: var(--accent);
+  color: var(--surface, white);
+  border-radius: 10px;
+  min-width: 16px;
+  padding: 1px 4px;
+  font: 600 11px/14px system-ui;
+}
+.alert-time {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  gap: 10px;
+}
+.app .alert-center .alert-time input[type='time'] {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  width: auto;
+  padding: 4px 9px;
+  height: 32px;
+}
+.app .alert-center .alert-preview {
+  padding: 5px 9px;
+  background: var(--pale);
+  font-size: 12px;
+  gap: 6px;
+}
+.alert-pending {
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 23%, transparent);
+}
+.alert-pending > strong {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--accent);
+}
+.app .alert-center .alert-report,
+.app .alert-pending button {
+  text-align: left;
+  gap: 8px;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 7px;
+  font-size: 13px;
+}
+.app .alert-center .alert-report {
+  padding: 10px;
+  margin-top: 7px;
+  border: 1px solid var(--border);
+  background: var(--pale);
+}
+.alert-report > small,
+.alert-pending small {
+  flex: none;
+  margin: 0;
+}
+.alert-report span,
+.alert-pending span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.alert-pending svg,
+.alert-report svg {
+  flex: none;
+  color: var(--accent);
 }

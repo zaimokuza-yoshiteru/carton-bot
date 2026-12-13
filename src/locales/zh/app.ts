@@ -1,4 +1,6 @@
 export default {
+  automation: '自动化',
+  usage: '用量',
   workspace: '工作台',
   chat: 'AI 对话',
   history: '任务历史',

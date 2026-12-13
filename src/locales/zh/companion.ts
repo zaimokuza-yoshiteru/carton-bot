@@ -1,4 +1,12 @@
 export default {
+  later: '稍后处理',
+  review: '查看审批',
+  until: '{time} 前处理',
+  pending: '{count} 项待确认',
+  preview: '预览今日摘要',
+  details: '查看用量',
+  previewFailed: '暂时无法读取用量。',
+  reveal: '展开桌宠',
   recent: '最近动态',
   move: '拖动桌宠',
   restore: '返回工作台',

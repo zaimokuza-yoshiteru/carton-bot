@@ -17,24 +17,17 @@ import type { State } from '../src/core/runtime'
 import type { WorkspacePlugin } from '../workspace/team'
 import zh from '../src/locales/zh/desktop'
 import en from '../src/locales/en/desktop'
-import { AlertCenter, deliveryFailure } from './alerts'
+import { AlertCenter, deliveryFailure, type ReviewEvent } from './alerts'
+import { dock, dueDay, localMinute, petSize, preferences, validTime } from './preferences'
+import type { DailyReport } from '../src/core/usage-report'
 
-const width = 360,
-  height = 352
+const { width, height } = petSize
 const preferencesFile = () => join(app.getPath('userData'), 'desktop.json')
-function preferences() {
+function readPreferences() {
   try {
-    const p = JSON.parse(readFileSync(preferencesFile(), 'utf8'))
-    return {
-      enabled: p.enabled !== false,
-      progress: p.progress === true,
-      position:
-        Number.isSafeInteger(p.x) && Number.isSafeInteger(p.y)
-          ? { x: p.x as number, y: p.y as number }
-          : undefined
-    }
+    return preferences(JSON.parse(readFileSync(preferencesFile(), 'utf8')))
   } catch {
-    return { enabled: true, progress: false, position: undefined }
+    return preferences()
   }
 }
 
@@ -49,41 +42,73 @@ export function desktopHost(
   win: BrowserWindow,
   page: string,
   labels?: WorkspacePlugin['noticeLabels'],
-  retained?: (id: string) => boolean
+  retained?: (id: string) => boolean,
+  daily?: () => DailyReport
 ) {
   let pet: BrowserWindow | undefined
   let tray: Tray | undefined
   let closed = false
   let loading = false
-  const { position: initial, ...prefs } = preferences()
+  const {
+    position: initial,
+    lastDaily: stamp,
+    skipDaily: skip,
+    daily: configured,
+    ...prefs
+  } = readPreferences()
+  let lastDaily = stamp,
+    skipDaily = skip
+  let shownPreview: string | undefined
+  let reportTimer: ReturnType<typeof setInterval> | undefined
   let position = initial
-  const native = new Set<Notification>()
+  const native = new Map<Notification, string | undefined>()
   function send(target: BrowserWindow | undefined, channel: string, payload: unknown) {
     if (target && !target.isDestroyed() && !target.webContents.isDestroyed())
       target.webContents.send(channel, payload)
   }
   function broadcast() {
     if (closed) return
+    // Withdraw obsolete review prompts even if their banner is still visible.
+    for (const [banner, id] of native) {
+      if (id && !center.review(id)) {
+        native.delete(banner)
+        banner.close()
+      }
+    }
     send(win, 'carton:state', center.state)
     send(pet, 'carton:state', center.state)
   }
   const center = new AlertCenter(
-    prefs,
+    { ...prefs, daily: daily ? configured : undefined },
     Notification.isSupported(),
     (item, result) => {
+      const language = center.state.language
+      const deadline =
+        item.expiresAt &&
+        (language === 'zh' ? zh : en).until.replace(
+          '{time}',
+          new Date(item.expiresAt).toLocaleTimeString(language, {
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23'
+          })
+        )
       const banner = new Notification({
         title: [item.taskId || 'Carton Bot', item.title].join(' · '),
-        body: [item.body, item.usage].filter(Boolean).join('\n'),
+        body: [item.body, item.usage, deadline].filter(Boolean).join('\n'),
         silent: true
       })
-      native.add(banner)
+      native.set(banner, item.template === 'approval' ? item.id : undefined)
       if (native.size > 20) {
-        const oldest = native.values().next().value!
+        const oldest = native.keys().next().value!
         native.delete(oldest)
         oldest.close()
       }
       banner.once('click', () => {
-        if (!closed) showWorkspace(item.taskId)
+        if (closed) return
+        if (item.template === 'approval') openReview(item.id)
+        else if (item.date) openSummary(item.date)
+        else showWorkspace(item.taskId)
       })
       banner.once('close', () => native.delete(banner))
       banner.once('failed', (_event, reason) => {
@@ -109,28 +134,67 @@ export function desktopHost(
     try {
       writeFileSync(
         preferencesFile(),
-        JSON.stringify({ enabled: status.enabled, progress: status.progress, ...position }),
+        JSON.stringify({
+          enabled: status.enabled,
+          progress: status.progress,
+          autoHide: status.autoHide,
+          daily: configured.enabled,
+          time: configured.time,
+          lastDaily,
+          skipDaily,
+          ...position
+        }),
         { mode: 0o600 }
       )
     } catch {
       /* Session controls still work with a read-only profile. */
     }
   }
+  function tick() {
+    if (closed || !daily) return
+    const day = dueDay(status.daily, lastDaily, new Date())
+    if (!day || day === skipDaily) return
+    try {
+      const report = daily()
+      // Do not duplicate a scheduled card on restart or a repeated local hour.
+      lastDaily = day
+      save()
+      center.summary(report)
+    } catch {
+      /* A temporary storage error can be retried on the next tick. */
+    }
+  }
+  if (daily) {
+    reportTimer = setInterval(tick, 30000)
+    win.webContents.once('did-finish-load', tick)
+  }
+
+  function openSummary(day: string) {
+    showWorkspace()
+    send(win, 'carton:summary', day)
+  }
+  function openReview(id: string) {
+    const target = center.review(id)
+    if (!target) return
+    showWorkspace()
+    send(win, 'carton:review', target)
+  }
   function locate() {
-    const { workArea: area } = position
+    const { workArea } = position
       ? screen.getDisplayMatching({ ...position, width, height })
       : screen.getPrimaryDisplay()
-    const x = area.x + area.width - width,
-      y = area.y + area.height - height
-    return {
-      x: Math.max(area.x, Math.min(x, position?.x ?? x - 12)),
-      y: Math.max(area.y, Math.min(y, position?.y ?? y - 12))
-    }
+    const target = dock(workArea, position)
+    status.edge = target.edge
+    return target.position
   }
   function clamp() {
     if (!pet || pet.isDestroyed()) return
-    const { x, y } = locate()
-    pet.setPosition(x, y)
+    const [x, y] = pet.getPosition()
+    const target = locate()
+    position = target
+    if (target.x !== x || target.y !== y) pet.setPosition(target.x, target.y)
+    save()
+    broadcast()
   }
   screen.on('display-removed', clamp)
   screen.on('display-metrics-changed', clamp)
@@ -205,12 +269,18 @@ export function desktopHost(
       if (process.platform === 'darwin')
         next.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
       if (process.platform !== 'linux') next.setIgnoreMouseEvents(true, { forward: true })
-      next.on('moved', () => {
-        if (next.isDestroyed()) return
-        const [x, y] = next.getPosition()
-        position = { x, y }
-        save()
+      // Wait for the drag to settle before moving the grip to the opposite side.
+      let settle: ReturnType<typeof setTimeout> | undefined
+      next.on('move', () => {
+        clearTimeout(settle)
+        settle = setTimeout(() => {
+          if (next.isDestroyed() || pet !== next) return
+          const [x, y] = next.getPosition()
+          position = { x, y }
+          clamp()
+        }, 180)
       })
+      next.once('closed', () => clearTimeout(settle))
       const restore = () => {
         if (pet === next && !closed) showWorkspace()
       }
@@ -247,6 +317,16 @@ export function desktopHost(
     if (!trusted(event, win) && !trusted(event, pet)) throw Error('UNAVAILABLE')
     return status
   })
+  ipcMain.handle('carton:preview', (event) => {
+    if (!daily || (!trusted(event, win) && !trusted(event, pet))) return
+    try {
+      const report = daily()
+      shownPreview = report.date
+      return center.summary(report, true)
+    } catch {
+      return undefined
+    }
+  })
   let lastTest = 0
   ipcMain.on('carton:desktop', (event, action, value) => {
     const fromPet = trusted(event, pet)
@@ -254,6 +334,20 @@ export function desktopHost(
     if (action === 'test' && ['info', 'success', 'failure'].includes(value) && Date.now() - lastTest >= 250) {
       lastTest = Date.now()
       center.test(value)
+    } else if (
+      action === 'summary' &&
+      typeof value === 'string' &&
+      (value === shownPreview ||
+        status.history.some((row) => row.date === value) ||
+        status.bubble?.date === value)
+    ) {
+      openSummary(value)
+    } else if (action === 'review' && typeof value === 'string') {
+      openReview(value)
+    } else if (action === 'autoHide' && typeof value === 'boolean') {
+      status.autoHide = value
+      save()
+      broadcast()
     } else if (action === 'workspace') {
       showWorkspace(
         typeof value === 'string' &&
@@ -269,6 +363,23 @@ export function desktopHost(
       if (action === 'hover' && typeof value === 'boolean' && process.platform !== 'linux')
         pet?.setIgnoreMouseEvents(!value, { forward: true })
       if (action === 'dismiss') center.dismiss()
+    } else if (action === 'session' && daily && typeof value === 'string') {
+      center.bindSession(value)
+    } else if (
+      action === 'schedule' &&
+      daily &&
+      typeof value?.enabled === 'boolean' &&
+      validTime(value.time)
+    ) {
+      // Configuring an earlier time today should not unexpectedly fire a banner.
+      if (value.enabled && (!configured.enabled || configured.time !== value.time)) {
+        const now = localMinute(new Date())
+        skipDaily = value.time < now.time ? now.day : ''
+      }
+      configured.time = value.time
+      configured.enabled = value.enabled
+      save()
+      broadcast()
     } else if (action === 'pet') void showPet()
     else if (action === 'progress' && typeof value === 'boolean') {
       status.progress = value
@@ -285,6 +396,9 @@ export function desktopHost(
   return {
     showWorkspace,
     showPet,
+    approval(event: ReviewEvent) {
+      if (!closed) center.approval(event)
+    },
     receive(notice: Notice, active: number, waiting: number) {
       status.waiting = waiting
       status.active = active
@@ -322,12 +436,14 @@ export function desktopHost(
       closed = true
       screen.off('display-removed', clamp)
       screen.off('display-metrics-changed', clamp)
+      clearInterval(reportTimer)
+      ipcMain.removeHandler('carton:preview')
       ipcMain.removeHandler('carton:status')
       ipcMain.removeAllListeners('carton:desktop')
       center.close()
       tray?.destroy()
       pet?.destroy()
-      for (const banner of native) banner.close()
+      for (const banner of native.keys()) banner.close()
     }
   }
 }

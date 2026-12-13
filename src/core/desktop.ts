@@ -1,11 +1,15 @@
 import type { Locale } from '../i18n'
-import type { Notice, UsageSummary } from './activity'
+import { metersOf, type Notice, type UsageSummary } from './activity'
 import zh from '../locales/zh/desktop'
 import en from '../locales/en/desktop'
 
 export type AlertItem = {
   id: string
+  template?: 'message' | 'progress' | 'approval' | 'summary'
+  routine?: boolean
   taskId?: string
+  expiresAt?: number
+  date?: string
   level: Notice['level']
   title: string
   body: string
@@ -15,6 +19,10 @@ export type AlertItem = {
 export type Appearance = { language: Locale; dark: boolean; avatar: 'grok' | 'pet' }
 export type DesktopState = Appearance & {
   pet: boolean
+  edge: 'left' | 'right' | null
+  autoHide: boolean
+  daily?: { enabled: boolean; time: string }
+  pending: AlertItem[]
   enabled: boolean
   progress: boolean
   quietUntil: number
@@ -30,6 +38,14 @@ export type DesktopBridge = {
   snapshot(): Promise<DesktopState>
   subscribe(listener: (state: DesktopState) => void): () => void
   onTask(listener: (taskId: string | null) => void): () => void
+  bindSession(session: string): void
+  onReview(listener: (automation: boolean, taskId: string) => void): () => void
+  onSummary(listener: (date: string) => void): () => void
+  review(id: string): void
+  showSummary(date: string): void
+  preview(): Promise<AlertItem | undefined>
+  schedule(enabled: boolean, time: string): void
+  autoHide(value: boolean): void
   hover(interactive: boolean): void
   showPet(): void
   showWorkspace(taskId?: string): void
@@ -58,5 +74,19 @@ export function usageLabel(usage: UsageSummary, language: Locale, detailed = fal
     if (outputTokens !== undefined) parts.push(words.output + ' ' + format(outputTokens))
   }
   if (acu !== undefined) parts.push(format(acu) + ' ACU')
+  const meters = metersOf(usage)
+  for (const meter of meters) {
+    const distinguish =
+      meter.source && meters.some((other) => other.unit === meter.unit && other.source !== meter.source)
+    parts.push((distinguish ? meter.source + ' ' : '') + format(meter.amount) + ' ' + meter.unit)
+  }
   return parts.join(' · ')
+}
+
+/** Navigation requests carry no authority. Approval and summary targets are checked by the host. */
+export function openAlert(bridge: DesktopBridge, item: AlertItem) {
+  if (item.template === 'approval') bridge.review(item.id)
+  else if (item.date) bridge.showSummary(item.date)
+  else if (item.taskId) bridge.showWorkspace(item.taskId)
+  else bridge.dismiss()
 }

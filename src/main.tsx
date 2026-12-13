@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Workflow,
+  ChartNoAxesColumn,
   Languages,
   MessagesSquare,
   Moon,
@@ -55,7 +57,7 @@ import './studio.css'
 import './avatars.css'
 import './diagnostics.css'
 import { Chat } from './Chat'
-import { chatLanding, useConversation } from './assistant'
+import { bindDesktopSession, chatLanding, useConversation } from './assistant'
 import './chat.css'
 import './traces.css'
 import './controls.css'
@@ -67,6 +69,9 @@ import en from './locales/en/app'
 import { displayTask } from './core/presentation'
 import { DesktopControls } from './DesktopControls'
 import { Companion } from './Companion'
+import { Automation } from './Automation'
+import { UsagePage } from './UsagePage'
+import './activity.css'
 
 const t = messages(zh, en)
 
@@ -280,7 +285,12 @@ function App({ initial }: { initial: State }) {
       return fallback.groups
     }
   })
-  const [chat, setChat] = useState(false)
+  const [page, setPage] = useState<'workspace' | 'chat' | 'automation' | 'usage'>('workspace')
+  const chat = page === 'chat'
+  const [selectedRule, selectRule] = useState('')
+  const [draft, setDraft] = useState('')
+  const [reviewId, setReviewId] = useState('')
+  const [reportDate, setReportDate] = useState('')
   const [language, setLanguage] = useState(locale)
   const [languageIssue, setLanguageIssue] = useState(false)
   function switchLanguage() {
@@ -298,8 +308,8 @@ function App({ initial }: { initial: State }) {
     }
   }
   useEffect(() => {
-    document.title = 'Carton Bot · ' + t('workspace')
-  }, [language])
+    document.title = 'Carton Bot · ' + t(page)
+  }, [language, page])
   const [light, setLight] = useState(() => read('paper', true))
   const themeLabel = light ? t('dark') : t('light')
   const [editor, setEditor] = useState<{ initial?: Role }>()
@@ -352,25 +362,47 @@ function App({ initial }: { initial: State }) {
     }
   }, [])
   const [panel, setPanel] = useState<Panel>()
-  const conversation = useConversation(chat || panel === 'settings')
+  const conversation = useConversation(chat || page === 'automation' || panel === 'settings')
   const [node, setNode] = useState('')
   const [replay, setReplay] = useState<Replay>()
   const [lost, setLost] = useState(false)
   const [filter, setFilter] = useState(false)
-  useEffect(
-    () =>
-      window.cartonDesktop?.onTask((id) => {
-        if (id === null) return
-        setDemoMode(false)
-        setDemo(false)
-        setPanel(undefined)
-        setReplay(undefined)
-        setFilter(false)
-        setChat(false)
-        setLivePicks([id])
-      }),
-    []
-  )
+  function navigate(next: typeof page) {
+    setPage(next)
+    setPanel(undefined)
+    setReplay(undefined)
+    setReviewId('')
+    if (next === 'usage') setReportDate('')
+  }
+  function locate(id: string) {
+    setDemoMode(false)
+    setDemo(false)
+    navigate('workspace')
+    setFilter(false)
+    setLivePicks([id])
+  }
+  useEffect(() => {
+    const desktop = window.cartonDesktop
+    if (!desktop) return
+    const task = desktop.onTask((id) => {
+      if (id !== null) locate(id)
+    })
+    const review = desktop.onReview((auto, id) => {
+      navigate(auto ? 'automation' : 'chat')
+      setReviewId(id)
+      if (!auto) void conversation.refresh()
+    })
+    const summary = desktop.onSummary((date) => {
+      navigate('usage')
+      setReportDate(date)
+    })
+    bindDesktopSession()
+    return () => {
+      task()
+      review()
+      summary()
+    }
+  }, [])
   useEffect(() => {
     const off = bridge.subscribe(setState)
     const fail = () => setLost(true)
@@ -421,7 +453,7 @@ function App({ initial }: { initial: State }) {
     })
   }
   useEffect(() => {
-    if (chat || replay || panel || editor || !selected.size) return
+    if (page !== 'workspace' || replay || panel || editor || !selected.size) return
     function clearSelection(event: KeyboardEvent) {
       if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
         setPicks([])
@@ -429,7 +461,7 @@ function App({ initial }: { initial: State }) {
     }
     window.addEventListener('keydown', clearSelection)
     return () => window.removeEventListener('keydown', clearSelection)
-  }, [chat, replay, panel, editor, selected.size, setPicks])
+  }, [page, replay, panel, editor, selected.size, setPicks])
   const running = state.tasks.filter(active).length
   return (
     <div
@@ -444,10 +476,10 @@ function App({ initial }: { initial: State }) {
         </div>
         <nav>
           <button
-            className={!replay && !chat ? 'active' : ''}
+            className={!replay && page === 'workspace' ? 'active' : ''}
+            aria-current={!replay && page === 'workspace' ? 'page' : undefined}
             onClick={() => {
-              setChat(false)
-              setReplay(undefined)
+              navigate('workspace')
             }}
           >
             <LayoutDashboard />
@@ -456,19 +488,39 @@ function App({ initial }: { initial: State }) {
           {hasAssistant && (
             <button
               className={chat ? 'active' : ''}
+              aria-current={chat ? 'page' : undefined}
               onClick={() => {
-                setChat(true)
-                setReplay(undefined)
+                navigate('chat')
               }}
             >
               <MessagesSquare />
               {t('chat')}
             </button>
           )}
+          {chatLanding && (
+            <button
+              className={page === 'automation' ? 'active' : ''}
+              aria-current={page === 'automation' ? 'page' : undefined}
+              onClick={() => navigate('automation')}
+            >
+              <Workflow />
+              {t('automation')}
+            </button>
+          )}
           <button disabled={demo} className={replay ? 'active' : ''} onClick={() => setPanel('history')}>
             <ClockHistory />
             {t('history')}
           </button>
+          {monitoring && (
+            <button
+              className={page === 'usage' ? 'active' : ''}
+              aria-current={page === 'usage' ? 'page' : undefined}
+              onClick={() => navigate('usage')}
+            >
+              <ChartNoAxesColumn />
+              {t('usage')}
+            </button>
+          )}
           <button onClick={() => open('view:matrix')}>
             <Boxes />
             {t('tools')}
@@ -591,15 +643,29 @@ function App({ initial }: { initial: State }) {
           </button>
         </div>
       )}
-      {chat ? (
+      {page === 'automation' ? (
+        <Automation
+          selected={selectedRule}
+          select={selectRule}
+          session={conversation}
+          reviewId={reviewId}
+          inspect={inspectLogs}
+          locate={locate}
+          showChat={() => navigate('chat')}
+        />
+      ) : page === 'usage' ? (
+        <UsagePage date={reportDate} pick={setReportDate} inspect={inspectLogs} />
+      ) : chat ? (
         <Chat
+          draft={draft}
+          setDraft={setDraft}
           session={conversation}
           tasks={state.tasks}
           inspect={inspectLogs}
           locate={(id) => {
             setFilter(false)
             setLivePicks([id, ...Array.from(selected).filter((key) => key !== id)])
-            setChat(false)
+            setPage('workspace')
           }}
         />
       ) : (
@@ -723,7 +789,7 @@ function App({ initial }: { initial: State }) {
               tasks={state.tasks}
               replay={(original) => {
                 setPanel(undefined)
-                setChat(false)
+                setPage('workspace')
                 setReplay({
                   original: source.tasks.find((task) => task.id === original.id) ?? original,
                   index: 0,

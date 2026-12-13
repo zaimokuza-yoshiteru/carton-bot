@@ -1,5 +1,5 @@
 import type { Locale } from '../src/i18n'
-import { addUsage, parseUsage, type Usage } from '../src/core/activity'
+import { addUsage, parseUsage, type Usage, type UsageSummary } from '../src/core/activity'
 import zh from '../src/locales/zh/service'
 import en from '../src/locales/en/service'
 import { z } from 'zod'
@@ -180,7 +180,7 @@ export async function plan(
   model?: Model,
   stop?: AbortSignal,
   language: Locale = 'zh',
-  onUsage?: ReportUsage
+  onUsage?: (cumulative: UsageSummary) => void
 ): Promise<Plan> {
   const direct = command.exec(question)
   if (!direct && question.startsWith('/')) throw Error('INVALID_ARGUMENTS')
@@ -202,7 +202,7 @@ export async function plan(
     .filter((t) => !t.action && (t.code === 'AI_ANSWER' || t.code === 'AI_CLARIFY'))
     .slice(-4)
     .map((t) => ({ question: t.question, reply: t.text }))
-  let cumulative: Usage | undefined
+  let cumulative: UsageSummary | undefined
   for (const retry of [false, true]) {
     const deadline = AbortSignal.timeout(model.timeoutMs ?? 20000)
     const signal = stop ? AbortSignal.any([stop, deadline]) : deadline

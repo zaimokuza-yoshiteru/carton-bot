@@ -1,0 +1,478 @@
+/* The two detail views share a scroll surface and the same control scale as the workspace. */
+.activity-page {
+  --amber: #cf833e;
+  --quiet: var(--secondary, #706d64);
+  --card: var(--surface, #fff);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  color: var(--ink);
+  background: var(--panel-dark, #f8f7f3);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.activity-wrap {
+  max-width: 1190px;
+  margin: auto;
+  padding: 36px 30px 48px;
+}
+.activity-page :is(h1, h2, h3, p) {
+  margin: 0;
+}
+.activity-page h1 {
+  font-size: 26px;
+  font-weight: 670;
+  letter-spacing: -0.03em;
+}
+.activity-page :is(p, small, code, time) {
+  color: var(--quiet);
+}
+.activity-page p {
+  margin-top: 5px;
+}
+.activity-page [role='alert'],
+.activity-form [role='alert'] {
+  color: var(--red);
+  margin-bottom: 14px;
+}
+.activity-heading,
+.activity-line,
+.activity-buttons,
+.daily-outcomes,
+.metric,
+.run-wait,
+.activity-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.activity-heading,
+.activity-line,
+.activity-buttons {
+  flex-wrap: wrap;
+}
+.activity-heading,
+.activity-line {
+  justify-content: space-between;
+}
+.activity-heading {
+  margin-bottom: 24px;
+}
+.activity-page .square,
+.soft {
+  min-height: 36px;
+  padding: 0 12px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+}
+.activity-page .square {
+  width: 36px;
+  padding: 0;
+}
+.activity-page .primary,
+.activity-form .primary {
+  border-radius: 10px;
+}
+.activity-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 22px 24px;
+  min-width: 0;
+  box-shadow: 0 2px 5px #3a341404;
+}
+.auto-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 29%) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.rule-list {
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+}
+.rule-list button {
+  padding: 15px 12px;
+  gap: 12px;
+  text-align: left;
+  border-radius: 12px;
+  justify-content: start;
+  min-width: 0;
+}
+.rule-list button > svg:first-child,
+.activity-empty svg {
+  color: var(--field-focus);
+}
+.rule-list button > svg:last-child {
+  margin-left: auto;
+  color: var(--quiet);
+}
+.rule-list small {
+  display: block;
+  margin-top: 3px;
+}
+.rule-list em {
+  display: inline-block;
+  border: 1px solid color-mix(in srgb, var(--field-focus) 40%, transparent);
+  padding: 0 5px;
+  font-size: 11px;
+  border-radius: 5px;
+  margin-left: 8px;
+  font-style: normal;
+  color: var(--field-focus);
+  vertical-align: 1px;
+}
+.rule-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.rule-schedule,
+.activity-run,
+.daily-item {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.activity-run:focus-visible {
+  outline: 2px solid var(--field-focus);
+  outline-offset: 6px;
+}
+.activity-run .badge {
+  white-space: nowrap;
+}
+.activity-empty {
+  padding: 40px 10px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.activity-empty svg {
+  margin-bottom: 6px;
+}
+.run-wait {
+  margin-top: 10px;
+  color: var(--field-focus);
+  font-size: 13px;
+}
+.run-review {
+  margin-top: 12px;
+  padding: 16px;
+  background: var(--field-selected);
+  border-radius: 12px;
+}
+.run-review .activity-buttons {
+  margin-top: 10px;
+}
+.run-links {
+  gap: 7px;
+  margin: 12px 0 0 -7px;
+}
+.run-links button {
+  color: var(--quiet);
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.run-links button > svg {
+  width: 15px;
+}
+.activity-form,
+.activity-form label {
+  display: grid;
+  gap: 18px;
+}
+.activity-form label {
+  gap: 6px;
+  font-weight: 500;
+}
+.activity-form :is(select, input) {
+  width: 100%;
+}
+.activity-form .activity-buttons {
+  justify-content: end;
+}
+.day-picker,
+.metric {
+  gap: 7px;
+}
+.day-picker input {
+  width: 151px;
+}
+.daily-cards {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.daily-cards h3 {
+  font-size: 14px;
+  color: var(--quiet);
+}
+.daily-outcomes {
+  margin-top: 14px;
+  gap: 24px;
+}
+.daily-wheel {
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: var(--pale);
+  width: 108px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.daily-wheel b {
+  display: grid;
+  place-items: center;
+  width: 81%;
+  aspect-ratio: 1;
+  background: var(--card);
+  border-radius: 50%;
+  font-weight: 600;
+  font-size: 22px;
+}
+.daily-outcomes > div:last-child {
+  flex: 1;
+}
+.metric {
+  line-height: 27px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+.metric i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  background: var(--amber);
+  border-radius: 50%;
+}
+.metric b {
+  font-weight: 600;
+  color: var(--ink);
+  margin-left: auto;
+}
+.daily-number,
+.meter-unit strong {
+  font-size: 27px;
+  letter-spacing: -0.03em;
+}
+.daily-number,
+.meter-unit {
+  display: block;
+  margin-top: 10px;
+}
+.meter-unit small {
+  margin-left: 6px;
+}
+.daily-bar {
+  display: flex;
+  height: 7px;
+  background: var(--pale);
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 10px 0;
+}
+.daily-bar i:first-child {
+  background: var(--amber);
+}
+.daily-bar i:last-child {
+  background: var(--green);
+}
+.daily-item {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(160px, 2fr) auto;
+  align-items: center;
+  gap: 20px;
+}
+.activity-toggle {
+  background: var(--panel-dark, #f3f1eb);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 3px;
+}
+.activity-toggle button {
+  font-weight: 500;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+.activity-toggle button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 1px 4px #3729121c;
+}
+.activity-page .activity-note {
+  margin: 18px 2px;
+  font-size: 12px;
+}
+@media (min-width: 741px) and (max-width: 1360px) {
+  .monitoring header nav {
+    gap: 4px;
+    margin-left: 16px;
+  }
+  .monitoring header nav button {
+    padding-inline: 9px;
+  }
+  .monitoring header .monitor-state {
+    display: none;
+  }
+}
+@media (min-width: 741px) and (max-width: 1100px) {
+  .monitoring header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .monitoring header {
+    padding-inline: 10px;
+  }
+  .monitoring header nav {
+    margin-left: 6px;
+    gap: 2px;
+  }
+  .monitoring header nav button {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 970px) {
+  .monitoring header nav svg {
+    display: none;
+  }
+  .activity-wrap {
+    padding: 22px 16px;
+  }
+  .activity-card:not(.rule-list) {
+    padding: 18px;
+  }
+  .daily-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+  .daily-cards > :last-child {
+    grid-column: 1/-1;
+  }
+  .daily-outcomes {
+    gap: 14px;
+  }
+}
+@media (max-width: 740px) {
+  .monitoring header nav {
+    gap: 2px;
+  }
+  .monitoring header nav button {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  .auto-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .rule-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  }
+  .rule-list button {
+    padding: 9px 8px;
+    gap: 7px;
+  }
+  .daily-item {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    justify-items: start;
+  }
+  .daily-cards {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .activity-heading {
+    margin-bottom: 16px;
+  }
+}
+@media (max-width: 480px) {
+  .activity-wrap {
+    padding: 18px 6px 34px;
+  }
+  .activity-page {
+    scrollbar-gutter: auto;
+    padding-inline: 5px;
+  }
+  .monitoring header nav button {
+    padding-inline: 1px;
+  }
+  .monitoring header nav {
+    overflow-x: auto;
+  }
+  .monitoring header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .day-picker {
+    gap: 4px;
+  }
+  .day-picker input {
+    padding-inline: 4px;
+    width: 123px;
+  }
+  .activity-page .square {
+    width: 32px;
+  }
+  .activity-page .soft {
+    padding-inline: 9px;
+  }
+}
+.daily-bar i {
+  border-radius: 0;
+}
+.run-path {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 14px 0 10px;
+  padding: 0;
+  gap: 5px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+.run-path li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.run-path span {
+  background: var(--panel-dark, #f4f3ee);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.run-path li:last-child span {
+  background: var(--field-selected);
+  color: var(--field-focus);
+}
+.app .rule-list button[aria-pressed='true'] {
+  background: var(--field-selected);
+  color: var(--ink);
+}
+@media (max-width: 480px) {
+  .app.monitoring header:has(nav button:nth-child(6)) {
+    height: auto;
+  }
+  .monitoring header nav:has(button:nth-child(6)) {
+    display: grid;
+    height: auto;
+    padding-top: 6px;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .monitoring header nav:has(button:nth-child(6)) button {
+    min-height: 36px;
+  }
+  .monitoring header nav:has(button:nth-child(6)) svg {
+    display: block;
+    width: 14px;
+  }
+}

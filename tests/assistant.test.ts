@@ -14,7 +14,7 @@ import { checkWorkspace, startWorkspace, type WorkspaceOptions } from '../worksp
 
 async function fixture(
   t: TestContext,
-  options: Pick<WorkspaceOptions, 'plugin' | 'model'> = {},
+  options: Pick<WorkspaceOptions, 'plugin' | 'model' | 'onApproval'> = {},
   preferences?: object
 ) {
   const home = mkdtempSync(join(tmpdir(), 'carton-assistant-'))
@@ -481,6 +481,7 @@ test('模型服务异常不传递原始错误，不重试网络错误，之后�
 })
 
 test('工作台默认关闭审批，模型和指令仅直达已授权操作，切换不放行已有确认卡', async (t) => {
+  const notices: import('../workspace/assistant').ApprovalNotice[] = []
   const writes: string[] = []
   let previews = 0
   const archive = defineTool({
@@ -496,6 +497,7 @@ test('工作台默认关闭审批，模型和指令仅直达已授权操作，�
     }
   })
   const { app, home, client, trace, audit } = await fixture(t, {
+    onApproval: (message) => notices.push(message),
     plugin: { levels: ['read', 'write'], tools: [archive] },
     model: async () => ({ type: 'tool', name: 'archive_item', args: { item: 'first' } })
   })
@@ -517,6 +519,8 @@ test('工作台默认关闭审批，模型和指令仅直达已授权操作，�
   assert.equal((await owner.state()).approvalRequired, true)
   const pending = (await owner.ask('/archive_item {"item":"second"}')).turns[1].pending
   assert(pending)
+  const taskId = app.monitor.tasks.get((await owner.state()).turns[1].traceId)!.id
+  assert.deepEqual(notices, [{ sessionId: owner.sessionId, taskId, expiresAt: pending.expiresAt }])
   assert.equal((await owner.setApproval(false)).turns[1].pending?.id, pending.id)
   assert.equal((await other.state()).approvalRequired, false)
   await other.denied('ask', { question: '归档一下', expectedApprovalRequired: true }, 'APPROVAL_CHANGED')
@@ -524,6 +528,7 @@ test('工作台默认关闭审批，模型和指令仅直达已授权操作，�
   await owner.denied('clear', {}, 'CONFIRM_REQUIRED')
   assert.deepEqual(writes, ['first'])
   await owner.decide(pending.id, 'rejected')
+  assert.deepEqual(notices[1], { sessionId: owner.sessionId, taskId, expiresAt: 0 })
   const direct = (await owner.ask('/archive_item {"item":"third"}')).turns[2]
   assert.equal(direct.status, 'completed')
   assert.equal(previews, 1)
@@ -765,4 +770,64 @@ test('关闭工作台会中断延迟返回的模型请求和工具调用', async
   assert.deepEqual(interrupted, [])
   await Promise.all([app.close(), app.close()])
   assert.deepEqual(interrupted.sort(), ['drained', 'model', 'tool'])
+})
+
+test('自动化解读仅接收已知状态，不接收对话历史、事件参数或可执行目录', async (t) => {
+  const requests: import('../workspace/planner').ModelInput[] = []
+  let malicious = false
+  const { app, client } = await fixture(t, {
+    model: async (input, _signal, report) => {
+      requests.push(input)
+      report?.({ inputTokens: 10, outputTokens: 2 })
+      return malicious
+        ? { type: 'tool', name: 'source_status', args: {} }
+        : { type: 'answer', text: '检查采集器' }
+    }
+  })
+  const owner = client()
+  const token = new URLSearchParams(new URL(app.launchUrl).hash.slice(1)).get('access')
+  const result = await fetch(app.url + '/api/assistant/automation', {
+    method: 'POST',
+    headers: {
+      Origin: app.url,
+      'x-carton-client': 'dashboard',
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + token
+    },
+    body: JSON.stringify({ type: 'run', id: 'workspace_check' })
+  })
+  assert.equal(result.status, 200)
+  const {
+    receipt: { traceId }
+  } = await result.json()
+  await owner.denied('explain', { traceId: randomUUID() }, 'RUN_EXPIRED')
+  await owner.denied('explain', { traceId, code: 'FAKE_CODE' }, 'INVALID_REQUEST', 400)
+  assert.equal(requests.length, 0)
+  async function explain() {
+    const response = await fetch(app.url + '/api/assistant/explain', {
+      method: 'POST',
+      headers: {
+        Origin: app.url,
+        'x-carton-client': 'dashboard',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + token
+      },
+      body: JSON.stringify({ sessionId: owner.sessionId, traceId })
+    })
+    assert.equal(response.status, 200)
+    return ((await response.json()) as Conversation).turns.at(-1)!
+  }
+  assert.equal((await explain()).text, '检查采集器')
+  malicious = true
+  const denied = await explain()
+  assert.equal(denied.code, 'AI_INVALID_OUTPUT')
+  assert.equal(requests.length, 3)
+  for (const { question, catalog, history } of requests) {
+    assert.deepEqual(catalog, [])
+    assert.deepEqual(history, [])
+    assert(!question.includes(traceId))
+    assert.match(question, /"status":/)
+    assert(!question.includes('检查采集器'))
+  }
+  assert(!app.monitor.tasks.get(denied.traceId)!.steps.some((row) => row.summary === 'TOOL_STARTED'))
 })

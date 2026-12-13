@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Conversation } from '../workspace/contracts'
+import type { AutomationCommand, AutomationSnapshot } from './core/automation'
 import { hasAssistant } from './monitor'
 import { locale, messages } from './i18n'
 import zh from './locales/zh/chat'
@@ -13,7 +14,7 @@ class RequestFailure extends Error {
 }
 
 function launch() {
-  if (!hasAssistant) return { token: '', sessionId: '' }
+  if (!hasAssistant || window.cartonDesktop?.companion) return { token: '', sessionId: '' }
   const empty = { token: '', sessionId: crypto.randomUUID() }
   const token = new URLSearchParams(location.hash.slice(1)).get('access')
   if (token) history.replaceState(null, '', location.pathname)
@@ -28,10 +29,21 @@ function launch() {
 }
 const access = launch()
 export const chatLanding = !!access.token
+export function bindDesktopSession() {
+  if (chatLanding) window.cartonDesktop?.bindSession(access.sessionId)
+}
 
-type Route = 'state' | 'ask' | 'clear' | 'decide' | 'approval'
+type Route = 'state' | 'ask' | 'clear' | 'decide' | 'approval' | 'explain'
 
-async function request(route: Route, data: object = {}): Promise<Conversation> {
+export async function automationRequest(command: AutomationCommand): Promise<AutomationSnapshot> {
+  return request('automation', command)
+}
+async function request(route: 'automation', data: AutomationCommand): Promise<AutomationSnapshot>
+async function request(route: Route, data?: object): Promise<Conversation>
+async function request(
+  route: Route | 'automation',
+  data: object = {}
+): Promise<Conversation | AutomationSnapshot> {
   const resp = await fetch('/api/assistant/' + route, {
     method: 'POST',
     headers: {
@@ -40,9 +52,13 @@ async function request(route: Route, data: object = {}): Promise<Conversation> {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + access.token
     },
-    body: JSON.stringify({ ...data, sessionId: access.sessionId }),
-    signal: AbortSignal.timeout(50000)
+    body: JSON.stringify(route === 'automation' ? data : { ...data, sessionId: access.sessionId }),
+    signal: AbortSignal.timeout(route === 'automation' ? 7000 : 50000)
   })
+  if (route === 'automation' && !resp.ok) {
+    const problem = await resp.json().catch(() => null)
+    throw Error(problem?.code ?? 'AUTOMATION_UNAVAILABLE')
+  }
   if (resp.status === 401) throw new RequestFailure('expired')
   if (resp.status === 409) {
     const problem = await resp.json().catch(() => null)

@@ -19,7 +19,16 @@ function prepareApp(app: string) {
   mkdirSync(join(app, 'build/team'))
   writeFileSync(
     join(app, 'build/team/index.js'),
-    `exports.team = { levels:['read'],
+    `const {z}=require('zod')
+    const {defineTool}=require('../executor')
+    exports.team = { levels:['read','write'],
+    tools:[defineTool({
+      name:'mark', title:'标记项目', description:'演练确认步骤。', level:'write',
+      input:z.strictObject({item:z.enum(['api','web']).describe('项目')}),
+      carton:{tool:'test_project',role:'engineering',label:'项目标记',action:'mark',stage:4},
+      confirm:({item})=>['仅修改本次测试的内存计数。','项目 · '+item],
+      handler(){throw Error('NOT_ALLOWED')}
+    })],
     registry: {v:1,sources:[{id:'sample',name:'Sample'}],tools:[{id:'sample',name:'项目构建',role:'engineering',actions:[['check','检查版本',4]]}]},
     noticeLabels:{FILES_READY:{zh:'文件就绪',en:'Files ready'}}, model: async ({ question }) => ({ type: 'answer', text: '团队回复 · ' + question }) }`
   )
@@ -91,6 +100,8 @@ async function checkDesktop(app: string, home: string, simulator: boolean) {
     }
     await page.locator('.drawing').waitFor()
     assert.ok(await page.evaluate(() => 'carton' in window), 'Missing simulator preload bridge')
+    assert.equal(await page.evaluate(async () => (await window.cartonDesktop!.snapshot()).daily), undefined)
+    assert.equal(await page.evaluate(async () => window.cartonDesktop!.preview()), undefined)
     assert.ok(existsSync(join(profile, 'carton.sqlite')))
     const icon = process.platform === 'win32' ? 'desktop/icons/carton.ico' : 'src/avatars/assistant.png'
     const loaded = await desktop.evaluate(
@@ -109,10 +120,12 @@ async function checkDesktop(app: string, home: string, simulator: boolean) {
 }
 
 async function checkPetStartup(app: string, home: string) {
-  mkdirSync(home)
+  const profile = join(home, 'electron')
+  mkdirSync(profile, { recursive: true })
+  writeFileSync(join(profile, 'desktop.json'), JSON.stringify({ daily: true, time: '00:00' }))
   const desktop = await _electron.launch({
     cwd: app,
-    args: [app, '--user-data-dir=' + join(home, 'electron'), '--pet'],
+    args: [app, '--user-data-dir=' + profile, '--pet'],
     env: isolatedEnvironment(home),
     timeout: 30000
   })
@@ -130,6 +143,9 @@ async function checkPetStartup(app: string, home: string) {
     workspace.setDefaultTimeout(10000)
     await pet.locator('.pet-face').waitFor()
     await pet.waitForFunction(async () => (await window.cartonDesktop!.snapshot()).pet)
+    // A missed time on the same day should produce one local card even at cold start.
+    await pet.locator('.pet-bubble[data-template=summary]').waitFor()
+    await pet.locator('.pet-dismiss').click()
     assert.ok(
       await desktop.evaluate(({ BrowserWindow }) => {
         const windows = BrowserWindow.getAllWindows()
@@ -157,6 +173,27 @@ async function checkPetStartup(app: string, home: string) {
     })
     await workspace.reload()
     await pet.locator('.pet-root[data-dark="true"][lang="en"] .pet-face').waitFor()
+    assert.equal(
+      await pet.evaluate(
+        async () =>
+          (await window.cartonDesktop!.snapshot()).history.filter((row) => row.template === 'summary').length
+      ),
+      1
+    )
+    await pet.clock.install()
+    await desktop.evaluate(({ BrowserWindow, screen }) => {
+      const target = BrowserWindow.getAllWindows().find((win) => win.isAlwaysOnTop())!
+      const area = screen.getPrimaryDisplay().workArea
+      target.setPosition(area.x + 4, area.y + 10)
+    })
+    await pet.locator('.pet-root[data-edge=left]').waitFor()
+    await pet.mouse.move(30, 290)
+    await pet.mouse.move(225, 40)
+    await pet.clock.fastForward(15500)
+    await pet.locator('.pet-root[data-tucked=true]').waitFor()
+    await pet.mouse.move(27, 290)
+    await pet.locator('.pet-root[data-tucked=false]').waitFor()
+    await pet.clock.resume()
     const closed = pet.waitForEvent('close')
     await pet.getByRole('button', { name: 'Back to workspace' }).click()
     await closed

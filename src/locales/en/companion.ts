@@ -1,6 +1,14 @@
 import type zh from '../zh/companion'
 
 export default {
+  later: 'Later',
+  review: 'Review',
+  until: 'Review by {time}',
+  pending: '{count} pending',
+  preview: 'Preview today’s summary',
+  details: 'View usage',
+  previewFailed: 'Usage is temporarily unavailable.',
+  reveal: 'Expand companion',
   recent: 'Recent activity',
   move: 'Drag to move',
   restore: 'Back to workspace',

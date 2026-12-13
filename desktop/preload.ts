@@ -17,6 +17,19 @@ const desktop: DesktopBridge = {
   snapshot: () => ipcRenderer.invoke('carton:status'),
   subscribe: (listener) => subscribe('carton:state', listener),
   onTask: (listener) => subscribe('carton:task', listener),
+  bindSession: (id) => {
+    if (!companion) send('session', id)
+  },
+  onReview: (listener) =>
+    subscribe<{ automation: boolean; taskId: string }>('carton:review', ({ automation, taskId }) =>
+      listener(automation, taskId)
+    ),
+  onSummary: (listener) => subscribe('carton:summary', listener),
+  review: (id) => send('review', id),
+  showSummary: (date) => send('summary', date),
+  preview: () => ipcRenderer.invoke('carton:preview'),
+  schedule: (enabled, time) => send('schedule', { enabled, time }),
+  autoHide: (value) => send('autoHide', value),
   showPet: () => send('pet'),
   showWorkspace: (id) => send('workspace', id),
   test: (level) => send('test', level),

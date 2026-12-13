@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { ReviewEvent } from './alerts'
+import type { DailyReport } from '../src/core/usage-report'
 import { desktopHost, secureWindow } from './host'
 import { team } from '../workspace/team'
 import { createRuntime, initialState, type Command, type State } from '../src/core/runtime'
@@ -60,8 +62,8 @@ async function openWindow() {
   })
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   secureWindow(win)
-  function attach(page: string, retained?: (id: string) => boolean) {
-    const host = desktopHost(win, page, simulator ? undefined : team.noticeLabels, retained)
+  function attach(page: string, retained?: (id: string) => boolean, daily?: () => DailyReport) {
+    const host = desktopHost(win, page, simulator ? undefined : team.noticeLabels, retained, daily)
     app.on('second-instance', (_event, argv) =>
       argv.includes('--pet') ? void host.showPet() : host.showWorkspace()
     )
@@ -95,10 +97,22 @@ async function openWindow() {
   }
 
   // The assistant capability is confined to the dashboard. The pet only loads the public page.
-  const server = await startWorkspace({ template: process.argv.includes('--template') ? true : undefined })
-  const host = attach(server.url + '/', (id) =>
-    [...server.monitor.tasks.values()].some((task) => task.id === id)
+  const initialReviews: ReviewEvent[] = []
+  let forwardReview = (event: ReviewEvent): void => {
+    initialReviews.push(event)
+  }
+  const server = await startWorkspace({
+    template: process.argv.includes('--template') ? true : undefined,
+    onApproval: (event) => forwardReview(event)
+  })
+  const host: ReturnType<typeof desktopHost> = attach(
+    server.url + '/',
+    (id) => [...server.monitor.tasks.values()].some((task) => task.id === id),
+    () => server.monitor.daily()
   )
+  forwardReview = host.approval
+  for (const event of initialReviews) host.approval(event)
+  initialReviews.length = 0
   const unsubscribe = server.monitor.subscribeNotices((notice) => {
     const phases = [...server.monitor.tasks.values()].map((task) => task.events.at(-1)!.status)
     const waiting = phases.filter((status) => status === 'waiting').length

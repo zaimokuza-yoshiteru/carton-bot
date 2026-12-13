@@ -1,4 +1,6 @@
 export default {
+  automation: 'Automation',
+  usage: 'Usage',
   workspace: 'Workspace',
   chat: 'AI Chat',
   history: 'History',

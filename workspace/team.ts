@@ -6,6 +6,7 @@ import type { ExecutorOptions } from '../executor'
 import { levels } from '../executor/definitions'
 import type { RegistryInput } from '../local/registry'
 import type { Model } from './planner'
+import type { AutomationDefinition } from './automation'
 
 export { team } from '../team'
 
@@ -14,6 +15,7 @@ export type WorkspacePlugin = Partial<
 > & {
   registry?: RegistryInput
   model?: Model | null
+  automations?: readonly AutomationDefinition[]
   // Only reviewed, static labels reach banners. Reporters send a code and an optional count.
   noticeLabels?: Record<string, Partial<Record<'zh' | 'en', string>>>
 }

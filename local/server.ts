@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Journal } from './journal'
+import { Ledger } from './ledger'
 import { InputError, Monitor } from './monitor'
 import { defaultHome, loadRegistry, root, type RegistryOptions } from './registry'
 
@@ -12,12 +13,13 @@ export interface Extension {
   registry: unknown
   teamRegistry?: unknown
   attach?(monitor: Monitor): void
+  trigger?(input: unknown): unknown
   handle(path: string, input: unknown, monitor: Monitor, language: 'zh' | 'en'): Promise<unknown>
   close?(): void | Promise<void>
 }
 
-function secret(home: string) {
-  const path = join(home, 'ingest.token')
+function secret(home: string, file = 'ingest.token') {
+  const path = join(home, file)
   if (!existsSync(path)) writeFileSync(path, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
   const stat = lstatSync(path)
   if (!stat.isFile() || stat.nlink !== 1) throw Error('接入令牌必须是普通文件')
@@ -59,10 +61,13 @@ export async function start({
   const live = html.replace('<head>', '<head><meta name="carton-monitor" content="1">' + assistant)
   mkdirSync(home, { recursive: true, mode: 0o700 })
   const token = secret(home)
+  const triggerToken = extension?.trigger ? secret(home, 'trigger.token') : undefined
+  if (triggerToken === token) throw Error('触发与事件上报需要不同的令牌')
   // A separate per-launch capability. Never include it in HTML, API responses or logs.
   const access = extension ? randomBytes(32).toString('hex') : undefined
   const journal = new Journal(home)
-  const monitor = new Monitor(registry, journal, { template, registryOrigin })
+  const ledger = new Ledger(join(home, 'usage.sqlite'))
+  const monitor = new Monitor(registry, journal, { template, registryOrigin }, ledger)
   let host: string
   let closing: Promise<void> | undefined
   const server = createServer({ requestTimeout: 10000, headersTimeout: 8000 }, async (request, response) => {
@@ -93,6 +98,15 @@ export async function start({
         if (request.headers.authorization !== 'Bearer ' + token) throw new InputError('INVALID_TOKEN', 401)
         return send(200, monitor.accept(await body(request)))
       }
+      if (extension?.trigger && path === '/v1/triggers' && request.method === 'POST') {
+        if (request.headers.origin !== undefined || request.headers['sec-fetch-site'] !== undefined)
+          throw new InputError('LOCAL_ONLY', 403)
+        if (request.headers.authorization !== 'Bearer ' + triggerToken)
+          throw new InputError('INVALID_TOKEN', 401)
+        const input = await body(request)
+        if (closing) throw new InputError('SERVICE_CLOSING', 503)
+        return send(200, await extension.trigger(input))
+      }
       if (request.headers['x-carton-client'] !== 'dashboard') return send(404, { code: 'NOT_FOUND' })
       if (request.method === 'GET') {
         if (path === '/api/catalog') return send(200, { tools: registry.tools, template, registryOrigin })
@@ -102,6 +116,10 @@ export async function start({
             Number(url.searchParams.get('since'))
           )
           return snapshot ? send(200, snapshot) : send(204)
+        }
+        if (path === '/api/usage') {
+          if (url.searchParams.getAll('date').length > 1) throw new InputError('INVALID_DATE')
+          return send(200, monitor.daily(url.searchParams.get('date') ?? undefined))
         }
         if (path === '/api/diagnostics') return send(200, monitor.diagnostics())
       }
@@ -139,10 +157,15 @@ export async function start({
     }
   })
   server.maxConnections = 128
-  await new Promise<void>((resolveListen, reject) => {
-    server.once('error', reject)
-    server.listen(port, '127.0.0.1', resolveListen)
-  })
+  try {
+    await new Promise<void>((resolveListen, reject) => {
+      server.once('error', reject)
+      server.listen(port, '127.0.0.1', resolveListen)
+    })
+  } catch (error) {
+    ledger.close()
+    throw error
+  }
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('无法监听本机端口')
   host = '127.0.0.1:' + address.port
@@ -162,6 +185,7 @@ export async function start({
         await extension?.close?.()
       } finally {
         await drained
+        ledger.close()
         journal.flush()
       }
     })())

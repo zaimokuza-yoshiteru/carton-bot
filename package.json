@@ -19,7 +19,7 @@
     "package:sdk": "npm run build:node && tsc -p tsconfig.sdk.json && node build/scripts/sdk.js && npm pack ./build/sdk --pack-destination release --ignore-scripts",
     "check:workspace": "npm run build:node && node build/local/check.js --workspace",
     "check:tools": "npm run build:node && node build/local/check.js",
-    "test:ui": "node build/scripts/ui-smoke.js && node build/scripts/chat-smoke.js",
+    "test:ui": "node build/scripts/ui-smoke.js && node build/scripts/chat-smoke.js && node build/scripts/activity-smoke.js",
     "test:load": "node build/scripts/load-test.js",
     "test": "npm run build:web && node --test \"build/tests/*.test.js\"",
     "format": "prettier --write .",

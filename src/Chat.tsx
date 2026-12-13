@@ -43,6 +43,8 @@ function levelName(value: string) {
 }
 const traceShort = (traceId: string) => traceId.slice(0, 8).toUpperCase()
 type Props = {
+  draft: string
+  setDraft: (value: string) => void
   session: ChatSession
   tasks: Task[]
   inspect: (id: string) => void
@@ -167,9 +169,8 @@ function ParametersForm({
   )
 }
 
-export function Chat({ session, tasks, inspect, locate }: Props) {
+export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: setText }: Props) {
   const { data, action, error, refresh, submit } = session
-  const [text, setText] = useState('')
   const [sending, setSending] = useState('')
   const [chosen, choose] = useState('')
   const [clearing, setClearing] = useState(false)

@@ -228,3 +228,7 @@ export function monitorBridge(): Bridge {
     send() {}
   }
 }
+
+export function dailyUsage(date: string): Promise<import('./core/usage-report').DailyReport> {
+  return api('usage' + (date ? '?date=' + encodeURIComponent(date) : ''))
+}

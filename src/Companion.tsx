@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Bell,
+  CalendarDays,
+  ClipboardCheck,
   BellOff,
   CircleAlert,
   CircleCheck,
@@ -13,7 +15,7 @@ import {
 } from 'lucide-react'
 import { Grok } from './avatars/Grok'
 import { PetVideo, usePet } from './avatars/Pet'
-import type { DesktopState } from './core/desktop'
+import { openAlert, type AlertItem, type DesktopState } from './core/desktop'
 import zh from './locales/zh/companion'
 import en from './locales/en/companion'
 import './companion.css'
@@ -30,12 +32,14 @@ function CustomAvatar({ mode }: { mode: 'waiting' | 'working' | 'idle' }) {
 // A forwarded mousemove is also delivered while the transparent window ignores clicks.
 // Re-test a stationary pointer when a bubble expires or the history panel closes.
 function useHitAreas() {
+  const [hover, setHover] = useState(false)
   const point = useRef<[number, number] | null>(null)
   const interactive = useRef(false)
   function hit(element: EventTarget | null) {
     const next = element instanceof Element && !!element.closest('[data-pet-hit]')
     if (next !== interactive.current) {
       interactive.current = next
+      setHover(next)
       window.cartonDesktop!.hover(next)
     }
   }
@@ -58,6 +62,21 @@ function useHitAreas() {
   useLayoutEffect(() => {
     if (point.current) hit(document.elementFromPoint(...point.current))
   })
+  return hover
+}
+
+function useTuck(state: DesktopState | undefined, expanded: boolean) {
+  const [tucked, setTucked] = useState(false)
+  const hover = useHitAreas()
+  const wake = !!state?.bubble && !state.bubble.routine
+  const idle = state?.autoHide && state.edge && !expanded && !hover && !wake
+  useEffect(() => {
+    setTucked(false)
+    if (!idle) return
+    const id = setTimeout(() => setTucked(true), 15000)
+    return () => clearTimeout(id)
+  }, [idle, state?.edge])
+  return Boolean(idle && tucked)
 }
 
 export function Companion() {
@@ -66,7 +85,26 @@ export function Companion() {
   const [menu, setMenu] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const close = useRef<HTMLButtonElement>(null)
-  useHitAreas()
+  const [preview, setPreview] = useState<AlertItem | null>()
+  const [keyboard, setKeyboard] = useState(false)
+  const tucked = useTuck(state, menu || keyboard || !!preview)
+  useEffect(() => {
+    if (state?.bubble?.template === 'approval' || state?.bubble?.level === 'failure') setPreview(undefined)
+  }, [state?.bubble?.id])
+  function dismiss() {
+    if (preview) setPreview(undefined)
+    else desktop.dismiss()
+  }
+  async function report() {
+    try {
+      const summary = await desktop.preview()
+      if (!summary) throw Error('NO_SUMMARY')
+      setPreview(summary)
+      hideMenu()
+    } catch {
+      setPreview(null)
+    }
+  }
   useEffect(() => {
     let initial = true
     const stop = desktop.subscribe((next) => {
@@ -96,11 +134,11 @@ export function Companion() {
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       if (menu) hideMenu()
-      else desktop.dismiss()
+      else dismiss()
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
-  }, [desktop, menu])
+  }, [desktop, menu, preview])
   if (!state) return <div className="pet-root" aria-hidden />
   const t = state.language === 'en' ? en : zh
   const clock = (time: number) =>
@@ -113,10 +151,20 @@ export function Companion() {
   const muted = !state.enabled ? t.off : quiet ? t.muted + ' ' + clock(state.quietUntil) : ''
   const mode = !state.active ? 'idle' : state.active === state.waiting ? 'waiting' : 'working'
   const active = (mode === 'waiting' ? t.waiting : t.active).replace('{count}', String(state.active))
-  const notice = menu ? undefined : state.bubble
-  const Tone = notice ? icons[notice.level] : Info
+  const notice = menu || tucked ? undefined : (preview ?? state.bubble)
+  const review = notice?.template === 'approval'
+  const pending = t.pending.replace('{count}', String(state.pending.length))
+  const Tone = review ? ClipboardCheck : notice?.date ? CalendarDays : notice ? icons[notice.level] : Info
   return (
-    <div className="pet-root" data-dark={state.dark} lang={state.language}>
+    <div
+      className="pet-root"
+      data-dark={state.dark}
+      lang={state.language}
+      data-edge={state.edge}
+      data-tucked={tucked}
+      onFocus={(event) => setKeyboard(event.target.matches(':focus-visible'))}
+      onBlur={() => setKeyboard(false)}
+    >
       <div className="pet-dock" data-pet-hit>
         <span className="pet-grip" title={t.move}>
           <GripVertical size={17} />
@@ -137,12 +185,22 @@ export function Companion() {
         data-pet-hit
         ref={trigger}
         title={[t.recent, state.active ? active : '', muted].filter(Boolean).join(' · ')}
-        aria-label={t.recent}
+        aria-label={tucked ? t.reveal : t.recent}
+        aria-description={state.pending.length ? pending : undefined}
         aria-expanded={menu}
         aria-controls={menu ? 'pet-menu' : undefined}
-        onClick={() => setMenu(!menu)}
+        onClick={() => {
+          setPreview(undefined)
+          setMenu(!menu)
+        }}
       >
         {state.pet && state.avatar === 'pet' ? <CustomAvatar mode={mode} /> : <Grok />}
+        {state.pending.length > 0 && (
+          <span className="pet-pending" title={pending}>
+            <ClipboardCheck size={13} />
+            {state.pending.length}
+          </span>
+        )}
         {(state.active > 0 || muted) && (
           <span className="pet-count" title={muted || active}>
             {muted && <BellOff size={13} />}
@@ -152,11 +210,17 @@ export function Companion() {
       </button>
       <div aria-live="polite" aria-atomic="true">
         {notice && (
-          <div key={notice.id} className="pet-popover pet-bubble" data-level={notice.level} data-pet-hit>
+          <div
+            key={notice.id}
+            className="pet-popover pet-bubble"
+            data-template={notice.template}
+            data-level={notice.level}
+            data-pet-hit
+          >
             <button
               className="pet-message"
               title={notice.taskId ? t.task + ' ' + notice.taskId + ' · ' + notice.body : notice.body}
-              onClick={() => (notice.taskId ? desktop.showWorkspace(notice.taskId) : desktop.dismiss())}
+              onClick={() => openAlert(desktop, notice)}
             >
               <span className="pet-symbol">
                 <Tone size={19} />
@@ -166,18 +230,23 @@ export function Companion() {
               <span className="pet-description">{notice.body}</span>
               {notice.usage && (
                 <span className="pet-cost">
-                  <Gauge size={14} /> {notice.usage}
+                  <Gauge size={14} />
+                  <span>{notice.usage}</span>
                 </span>
               )}
+              {notice.date && <span className="pet-details">{t.details} →</span>}
             </button>
-            <button
-              className="pet-dismiss"
-              title={t.dismiss}
-              aria-label={t.dismiss}
-              onClick={() => desktop.dismiss()}
-            >
-              <X />
-            </button>
+            {review ? (
+              <div className="pet-decision">
+                <span>{t.until.replace('{time}', clock(notice.expiresAt!))}</span>
+                <button onClick={dismiss}>{t.later}</button>
+                <button onClick={() => desktop.review(notice.id)}>{t.review}</button>
+              </div>
+            ) : (
+              <button className="pet-dismiss" title={t.dismiss} aria-label={t.dismiss} onClick={dismiss}>
+                <X />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -192,24 +261,26 @@ export function Companion() {
             </button>
           </div>
           <div className="pet-history">
-            {!state.history.length && <p>{t.empty}</p>}
-            {state.history.map((item) => {
-              const Icon = icons[item.level]
+            {preview === null && <p role="alert">{t.previewFailed}</p>}
+            {!state.history.length && !state.pending.length && <p>{t.empty}</p>}
+            {[...state.pending, ...state.history].map((item) => {
+              const Icon = item.expiresAt ? ClipboardCheck : item.date ? CalendarDays : icons[item.level]
               return (
                 <button
                   key={item.id}
                   data-level={item.level}
                   data-task={item.taskId}
-                  disabled={!item.taskId}
+                  data-template={item.template}
+                  disabled={!item.taskId && !item.date}
                   title={[item.title, item.body, item.usage].filter(Boolean).join(' · ')}
-                  onClick={() => desktop.showWorkspace(item.taskId)}
+                  onClick={() => openAlert(desktop, item)}
                 >
                   <Icon />
                   <span>
                     <strong>{[item.taskId, item.title].filter(Boolean).join(' · ')}</strong>
                     <span>{item.body}</span>
                   </span>
-                  <time>{clock(item.time)}</time>
+                  <time>{item.expiresAt ? t.review : clock(item.time)}</time>
                 </button>
               )
             })}
@@ -234,6 +305,11 @@ export function Companion() {
                 </button>
               )
             })}
+            {state.daily && (
+              <button className="pet-summary" title={t.preview} aria-label={t.preview} onClick={report}>
+                <CalendarDays />
+              </button>
+            )}
             <button
               className="pet-snooze"
               onClick={() => (state.enabled ? desktop.snooze(quiet ? 0 : 15) : desktop.enable(true))}

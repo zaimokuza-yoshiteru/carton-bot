@@ -157,6 +157,13 @@ export class Store {
         .run(now, live ? this.owner : null, live ? process.pid : null, e.traceId)
     })
   }
+  latest(traceId: string) {
+    const row = this.db
+      .prepare('SELECT status,result_code FROM executor_audit WHERE trace_id=? ORDER BY seq DESC LIMIT 1')
+      .get(traceId)
+    return row && { status: row.status as Status, code: String(row.result_code) }
+  }
+
   started(traceId: string, step: string) {
     const row = this.db
       .prepare(

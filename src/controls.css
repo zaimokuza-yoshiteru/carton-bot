@@ -23,6 +23,8 @@
         :not([type]),
         [type='text'],
         [type='number'],
+        [type='date'],
+        [type='time'],
         [type='search'],
         [type='password'],
         [type='email'],

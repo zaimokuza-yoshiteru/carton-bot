@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { AlertCenter, deliveryFailure } from '../desktop/alerts'
+import { dock, dueDay, preferences, validTime } from '../desktop/preferences'
 import { usageLabel, type AlertItem, type DesktopState } from '../src/core/desktop'
 import type { Notice } from '../src/core/activity'
 
@@ -188,4 +189,113 @@ test('系统不支持通知时保留最近动态，桌宠气泡可独立运行',
   tick(12000)
   assert.equal(center.state.bubble, undefined)
   assert.equal(sent.length, 0)
+})
+
+const sessionId = 'aaaaaaaa-bbbb-4ccc-8ddd-111111111111'
+
+test('等待码不能触发审批，只有绑定会话的真实请求可以跳转', (t) => {
+  const { center, tick } = setup(t)
+  center.mode(true)
+  center.bindSession(sessionId)
+  const other = 'aaaaaaaa-bbbb-4ccc-8ddd-222222222222'
+  center.bindSession(other)
+  center.receive({ ...start, phase: 'waiting', code: 'CONFIRM_REQUIRED' })
+  tick(1000)
+  assert.equal(center.state.bubble?.template, 'progress')
+  assert.equal(center.review(center.state.bubble!.id), undefined)
+  const request = { sessionId, taskId: start.taskId, expiresAt: Date.now() + 60000 }
+  center.approval({ ...request, sessionId: other })
+  assert.equal(center.state.pending.length, 0)
+  center.approval(request)
+  tick(500)
+  const card = center.state.pending[0]
+  assert.equal(card.id, center.state.bubble?.id)
+  assert.equal(card.template, 'approval')
+  assert.equal(card.body, start.title)
+  assert.doesNotMatch(JSON.stringify(center.state), /aaaa|trace_1/)
+  center.dismiss()
+  center.approval({ ...request, sessionId: 'automation', expiresAt: 0 })
+  for (let i = 0; i < 25; i++) center.receive(done)
+  assert.equal(center.state.pending.length, 1)
+  assert.deepEqual(center.review(card.id), { taskId: start.taskId, automation: false })
+  tick(60000)
+  assert.equal(center.state.pending.length, 0)
+  assert.equal(center.review(card.id), undefined)
+})
+
+test('免打扰中保留待处理入口，撤销与过期立即使导航失效', (t) => {
+  const { center, sent, tick } = setup(t)
+  center.snooze(15)
+  const request = { sessionId: 'automation', taskId: 'CB-7', expiresAt: Date.now() + 30000 }
+  center.approval(request)
+  const card = center.state.pending[0]
+  assert.deepEqual(center.review(card.id), { taskId: 'CB-7', automation: true })
+  tick(1000)
+  assert.equal(sent.length, 0)
+  center.approval({ ...request, expiresAt: 0 })
+  assert.equal(center.review(card.id), undefined)
+  center.snooze(0)
+  center.approval(request)
+  center.approval({ ...request, expiresAt: 0 })
+  tick(1000)
+  assert.equal(sent.length, 0)
+  assert.equal(center.state.pending.length, 0)
+})
+
+test('摘要预览只返回统计，定时摘要走同一通道，缺失用量不补零', (t) => {
+  const { center, sent, tick } = setup(t)
+  const totals = {
+    completed: 3,
+    failed: 1,
+    blocked: 0,
+    rejected: 0,
+    usage: { totalTokens: 1280, meters: [{ unit: 'credits', amount: 0.25 }] }
+  }
+  const report = {
+    ...totals,
+    date: '2026-01-02',
+    today: '2026-01-02',
+    tools: [{ id: 'hidden-tool', ...totals }],
+    sources: []
+  }
+  const preview = center.summary(report, true)!
+  assert.equal(preview.date, report.date)
+  assert.match(preview.body, /成功 3.*失败 1/)
+  assert.equal(preview.usage, '1,280 tokens · 0.25 credits')
+  assert.doesNotMatch(JSON.stringify(preview), /hidden-tool/)
+  assert.match(center.summary({ ...report, demo: true }, true)!.body, /含演示任务/)
+  assert.equal(center.state.history.length, 0)
+  assert.equal(center.summary({ ...report, usage: {} }, true)?.usage, undefined)
+  center.summary(report)
+  tick(1000)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].template, 'summary')
+  center.enable(false)
+  center.summary(report)
+  tick(1000)
+  assert.equal(sent.length, 1)
+  assert.equal(center.state.history.length, 2)
+})
+
+test('按本地日期判断摘要投递，重启和时钟回拨不会重复，跨天只取当天', () => {
+  const daily = { enabled: true, time: '18:00' }
+  const last = '2026-01-01'
+  assert.equal(dueDay(daily, last, new Date(2026, 0, 2, 17, 59)), undefined)
+  assert.equal(dueDay(daily, last, new Date(2026, 0, 2, 18, 0)), '2026-01-02')
+  assert.equal(dueDay(daily, last, new Date(2026, 0, 6, 23, 40)), '2026-01-06')
+  assert.equal(dueDay(daily, last, new Date(2026, 0, 1, 20, 5)), undefined)
+  assert.equal(dueDay(daily, last, new Date(2025, 11, 31, 20, 5)), undefined)
+  assert.equal(dueDay({ ...daily, enabled: false }, last, new Date(2026, 0, 2, 18, 1)), undefined)
+  assert.equal(validTime('24:00'), false)
+  assert.equal(preferences({ time: '9:1', x: 0 }).position, undefined)
+  assert.deepEqual(preferences(null).daily, { enabled: false, time: '18:00' })
+})
+
+test('副屏支持负坐标，靠两边吸附，拖到中间不收起，移除屏幕后仍可见', () => {
+  const work = { x: -1440, y: -400, width: 1440, height: 900 }
+  assert.deepEqual(dock(work, { x: -1425, y: -420 }), { edge: 'left', position: { x: -1440, y: -400 } })
+  assert.deepEqual(dock(work, { x: -367, y: 550 }), { edge: 'right', position: { x: -360, y: 148 } })
+  assert.equal(dock(work, { x: -865, y: 0 }).edge, null)
+  assert.deepEqual(dock({ ...work, x: 0, y: 0 }, { x: -865, y: -20 }).position, { x: 0, y: 0 })
+  assert.equal(preferences({ autoHide: false }).autoHide, false)
 })

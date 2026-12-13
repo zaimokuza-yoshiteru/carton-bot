@@ -154,7 +154,14 @@ export class Executor {
   catalog() {
     return this.defs.catalog()
   }
-  private prepare(request: Invocation) {
+  /** Allows a trusted scheduler to reconcile the gap between commit and receipt. */
+  checkpoint(traceId: string) {
+    return this.store.latest(traceId)
+  }
+  hasTarget(type: Invocation['type'], name: string) {
+    return type === 'tool' ? this.defs.tools.has(name) : this.defs.flows.has(name)
+  }
+  private prepare(request: Invocation, automated = false) {
     const { type, name, args } = request
     const def =
       type === 'tool' ? this.defs.tools.get(name) : type === 'flow' ? this.defs.flows.get(name) : undefined
@@ -162,6 +169,7 @@ export class Executor {
     const input = structuredClone(def.input.parse(structuredClone(args)))
     const steps: readonly FlowStep[] =
       'steps' in def ? def.steps : [{ id: 'single', tool: name, args: () => input }]
+    if (!automated && steps.some((step) => this.defs.tools.get(step.tool)!.automationOnly)) return
     const plan = steps.map((step) => {
       const tool = this.defs.tools.get(step.tool)!
       return [step.id, tool.name, tool.version ?? '', tool.level, tool.carton.tool, tool.carton.action]
@@ -205,7 +213,7 @@ export class Executor {
       throw Error('无效的轨迹或序号')
     let plan
     try {
-      plan = this.prepare(request)
+      plan = this.prepare(request, entry === 'schedule')
     } catch {
       return blocked(traceId, 'INVALID_INPUT', '参数未通过校验。')
     }

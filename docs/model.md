@@ -8,6 +8,7 @@
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | 点击中英文内置快捷项，或输入 `/workspace_check` | 本机解析名称与参数，直接校验。格式错误的斜杠命令也留在本机                                                 |
 | 没有配置模型时自由输入                          | 按关键词匹配巡检、异常和来源查询，无法识别时给出选项                                                       |
+| 自动化运行中的 AI 解读                          | 仅在用户确认后发送状态、结果码、操作标识和等待统计。工具目录和历史为空。返回操作建议时不得执行             |
 | 已配置模型时自由输入                            | 发送当前问题、允许的能力目录和最近最多四轮普通问答或澄清。工具结果、确认内容和直接命令不会自动进入这段历史 |
 
 能力目录包含工具描述与输入结构。连接前请确认这些内容和输入的问题可交给所选服务。更多细节见[数据边界](limits.md)。
@@ -80,7 +81,7 @@ node build/workspace/start.js
 
 内置 HTTP 适配器读取 [Chat Completions 响应](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)最外层 `usage` 中的 `prompt_tokens`、`completion_tokens`、`total_tokens`。缓存等明细不会再加一次。回答正文里的数字不会作为计量依据。
 
-自定义 `Model(input, signal, reportUsage?)` 可以在返回前调用一次 `reportUsage?.({ acu: 0.125 })`，传入**本次请求**从服务方获得的实测值。同一次请求只采用第一份有效计量，返回后的补报无效。已有两个参数的适配器可以继续使用。用量字段和取值范围见[事件规范](events.md)。
+自定义 `Model(input, signal, reportUsage?)` 可以在返回前调用一次 `reportUsage?.({ amount: 0.125, unit: 'ACU' })`，传入**本次请求**从服务方获得的实测值。同一次请求只采用第一份有效计量，返回后的补报无效。已有两个参数的适配器可以继续使用。输入和输出 token 分别选填，只有自定义单位也可以上报，例如 `reportUsage?.({ amount: 3, unit: 'Credits' })`。修正请求用到不同单位时会分别记录。用量字段和取值范围见[事件规范](events.md)。
 
 命令行模型默认只接收原有的意图对象。若受信任的程序将计量信息和模型输出分开放在同一个 JSON 对象中，可以在 `createCommandModel` 选项中提供 `parseResponse`。下面使用虚构程序的 `meter.units` 字段演示 ACU 接入，实际字段须按所用版本的接口核对。
 
@@ -91,7 +92,7 @@ const parseResponse: CommandModelOptions['parseResponse'] = (response, reportUsa
   if (!response || typeof response !== 'object' || !('result' in response)) return null
   const meter = 'meter' in response ? response.meter : undefined
   if (meter && typeof meter === 'object' && 'units' in meter && typeof meter.units === 'number')
-    reportUsage({ acu: meter.units })
+    reportUsage({ amount: meter.units, unit: 'ACU' })
   return response.result
 }
 ```

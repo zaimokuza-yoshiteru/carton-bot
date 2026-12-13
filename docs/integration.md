@@ -4,6 +4,8 @@
 
 以下命令在项目根目录或试运行包解压目录执行，使用 Node.js 24 或更高版本。源码版先按 [README](../README.md) 安装依赖并运行 `npm run build:web`。试运行包已包含编译产物。
 
+已有轮询脚本可以复用[采集器示例](../integrations/collector.example.ts)。`connectCollector` 报心跳，`observeAction` 上报步骤、数量和用量。如果还需要触发已注册的流程，请按[流转采集模板](automation.md#定时拉取一页流转)单独配置。
+
 ## 先用样例验证链路
 
 1. 在终端运行 `node build/workspace/start.js --template`，浏览器打开 `http://127.0.0.1:4397/`。联调只需监控页面，无需使用专属对话链接。

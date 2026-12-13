@@ -42,6 +42,8 @@ interface Definition<S extends z.ZodObject> {
 }
 type Preview<S extends z.ZodObject> = (args: z.output<S>, ctx: Context) => Awaitable<string[]>
 type ToolDefinition<S extends z.ZodObject> = Definition<S> & {
+  /** Reserved for host-triggered workflows; hidden from conversation tools. */
+  automationOnly?: boolean
   carton: Carton
   credentials?: readonly string[]
   resources?: readonly string[]
@@ -205,16 +207,20 @@ export class Definitions {
   }
 
   catalog(): Capability[] {
-    return [...this.tools.values(), ...this.flows.values()].map((def) => ({
-      type: 'steps' in def ? 'flow' : 'tool',
-      name: def.name,
-      title: def.title,
-      description: def.description,
-      input: z.toJSONSchema(def.input, { io: 'input' }),
-      level:
-        'level' in def
-          ? def.level
-          : levels[Math.max(...def.steps.map((step) => levels.indexOf(this.tools.get(step.tool)!.level)))]
-    }))
+    return [...this.tools.values(), ...this.flows.values()]
+      .filter((def) =>
+        'steps' in def ? !def.steps.some((s) => this.tools.get(s.tool)!.automationOnly) : !def.automationOnly
+      )
+      .map((def) => ({
+        type: 'steps' in def ? 'flow' : 'tool',
+        name: def.name,
+        title: def.title,
+        description: def.description,
+        input: z.toJSONSchema(def.input, { io: 'input' }),
+        level:
+          'level' in def
+            ? def.level
+            : levels[Math.max(...def.steps.map((step) => levels.indexOf(this.tools.get(step.tool)!.level)))]
+      }))
   }
 }

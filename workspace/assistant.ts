@@ -7,6 +7,7 @@ import { Executor, type ExecutionResult } from '../executor'
 import { InputError, type Monitor } from '../local/monitor'
 import { isDirect, plan, type Model } from './planner'
 import type { Conversation, Turn, Field } from './contracts'
+import type { AutomationRun } from '../src/core/automation'
 
 function fields(input: Record<string, unknown>): Field[] {
   const required = new Set(Array.isArray(input.required) ? input.required : [])
@@ -29,8 +30,10 @@ const ask = state.extend({
   expectedApprovalRequired: z.boolean().optional()
 })
 const approval = state.extend({ approvalRequired: z.boolean() })
+const explain = state.extend({ traceId: z.uuid() })
 const decide = state.extend({ id: z.string().min(1).max(128), decision: z.enum(['approved', 'rejected']) })
 type Session = { turns: Turn[]; busy: boolean; running?: Conversation['running']; lastSeen: number }
+export type ApprovalNotice = { sessionId: string; taskId: string; expiresAt: number }
 const errors = new Set([
   'INVALID_ARGUMENTS',
   'CAPABILITY_NOT_FOUND',
@@ -83,9 +86,22 @@ export class Assistant {
       operations: ReadonlyMap<string, string>
       readonly dryRun: boolean
       setApproval(required: boolean): void
+      findRun?(id: string): AutomationRun | undefined
     },
-    private model?: Model
+    private model?: Model,
+    private onApproval?: (event: ApprovalNotice) => void
   ) {}
+
+  // Only a real, session-bound confirmation can create a desktop review card.
+  private review(sessionId: string, turn: Turn, expiresAt: number) {
+    const taskId = this.monitor.tasks.get(turn.traceId)?.id
+    if (!taskId || !this.onApproval) return
+    try {
+      this.onApproval({ sessionId, taskId, expiresAt })
+    } catch {
+      this.monitor.system('REVIEW_DELIVERY_FAILED', 'warn', { taskId })
+    }
+  }
 
   private view(session: Session): Conversation {
     const language = this.policy.language()
@@ -131,6 +147,7 @@ export class Assistant {
     session.lastSeen = now
     for (const turn of session.turns) {
       if (!session.busy && turn.pending && turn.pending.expiresAt <= now) {
+        this.review(sessionId, turn, 0)
         turn.pending = undefined
         turn.status = 'rejected'
         turn.text = zh.CONFIRM_EXPIRED + zh.priorWrites
@@ -165,6 +182,7 @@ export class Assistant {
       const data = decide.safeParse(input)
       if (!data.success || !waiting?.pending || waiting.pending.id !== data.data.id)
         throw new InputError('INVALID_CONFIRMATION', 409)
+      this.review(sessionId, waiting, 0)
       waiting.pending = undefined
       waiting.text = zh.processing
       action = this.executor
@@ -178,6 +196,29 @@ export class Assistant {
             code: 'EXECUTION_FAILED'
           })
         )
+    } else if (path === '/api/assistant/explain') {
+      const data = explain.safeParse(input)
+      if (!data.success) throw new InputError('INVALID_REQUEST')
+      if (!this.model) throw new InputError('AI_UNAVAILABLE', 409)
+      if (waiting) throw new InputError('CONFIRM_REQUIRED', 409)
+      const run = this.policy.findRun?.(data.data.traceId)
+      if (!run) throw new InputError('RUN_EXPIRED', 409)
+      if (this.sessions.size >= 32 && !this.sessions.has(sessionId))
+        throw new InputError('SESSION_LIMIT', 429)
+      // Only trusted status fields, never a reporter's message, target, approval details or credentials.
+      const facts = JSON.stringify({
+        status: run.status,
+        code: run.code,
+        op: run.op,
+        polls: run.wait?.polls,
+        elapsedMs: run.wait?.elapsedMs
+      })
+      const prompt =
+        this.policy.language() === 'en'
+          ? 'Explain this automation status and suggest read-only checks. Separate known facts from guesses. No actions. '
+          : '请解释以下自动化状态，区分已知事实和推测，建议下一步只读检查。不要执行操作。'
+      this.sessions.set(sessionId, session)
+      action = this.run(sessionId, session, prompt + facts, true)
     } else if (path === '/api/assistant/ask') {
       const data = ask.safeParse(input)
       if (!data.success) throw new InputError('INVALID_REQUEST')
@@ -198,6 +239,8 @@ export class Assistant {
       session.busy = false
       session.running = undefined
       session.lastSeen = Date.now()
+      const turn = session.turns.at(-1)
+      if (turn?.pending) this.review(sessionId, turn, turn.pending.expiresAt)
     })
     try {
       await Promise.race([
@@ -219,7 +262,7 @@ export class Assistant {
     turn.text = result.text
   }
 
-  private async run(sessionId: string, session: Session, question: string) {
+  private async run(sessionId: string, session: Session, question: string, explainOnly = false) {
     const traceId = randomUUID()
     let seq = 0
     const step = (action: string, code: string, status = 'running') =>
@@ -241,9 +284,9 @@ export class Assistant {
     try {
       const intent = await plan(
         question,
-        session.turns,
-        this.executor.catalog(),
-        (entry) => this.executor.validate(entry),
+        explainOnly ? [] : session.turns,
+        explainOnly ? [] : this.executor.catalog(),
+        (entry) => !explainOnly && this.executor.validate(entry),
         this.model,
         this.controller.signal,
         this.policy.language(),
@@ -255,7 +298,7 @@ export class Assistant {
         turn.code = intent.type === 'answer' ? 'AI_ANSWER' : 'AI_CLARIFY'
         step('answer', turn.code, 'completed')
       } else {
-        if (!this.executor.validate(intent)) throw Error('CAPABILITY_NOT_FOUND')
+        if (explainOnly || !this.executor.validate(intent)) throw Error('CAPABILITY_NOT_FOUND')
         turn.action = intent.name
         this.apply(
           turn,
