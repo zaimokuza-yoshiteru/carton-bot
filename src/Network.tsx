@@ -1,6 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import {
+  useMemo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent
+} from 'react'
 import {
   Blocks,
+  Layers,
+  UnfoldHorizontal,
+  Maximize2,
+  Minimize2,
+  Search,
+  LocateFixed,
   Focus,
   Minus,
   Network as NetworkIcon,
@@ -20,9 +34,18 @@ import { Grok } from './avatars/Grok'
 import { Icon, stageIcons } from './icons'
 import { Crew, ToolMark } from './Crew'
 import { PetSetup, PetVideo, usePet } from './avatars/Pet'
-import { Modal } from './panels'
+import { KitMenu, KitNode, StackLabel, compact, units, toolkitCount, type Stack } from './Toolkits'
+import {
+  toolkitLayout,
+  toolkitsFor,
+  toolPoint,
+  cell,
+  type Toolkit,
+  type KitBox,
+  type Point
+} from './core/toolkits'
 import PaperField from './PaperField'
-import { owner, pathFor, previewTools, signal, traffic, workload } from './core/traffic'
+import { owner, pathFor, stackFront, signal, traffic, workload } from './core/traffic'
 import { read, save } from './client'
 import { groupKey, idle, monitoring } from './monitor'
 import { playback, type Playback } from './core/playback'
@@ -32,7 +55,6 @@ import en from './locales/en/network'
 
 const t = messages(zh, en)
 
-type Point = [number, number]
 type Props = {
   selectedIds: ReadonlySet<string>
   light: boolean
@@ -50,7 +72,8 @@ type Station = {
   role?: Role
   stage?: number
   worker?: boolean
-  adjacent?: boolean
+  stack?: Stack
+  kit?: KitBox
   aggregate?: boolean
   planned?: boolean
 }
@@ -90,20 +113,6 @@ const roleCount = (role: Role) => {
   return t(count === 1 ? 'oneTool' : 'tools', { count })
 }
 
-// SVG labels have fixed space. Count wide characters twice and keep the full name in <title>.
-const units = (text: string) => text.replace(/[^\x00-\xff]/gu, 'xx').length
-function compact(text: string, max: number) {
-  if (units(text) <= max) return text
-  let remaining = max - 2
-  let result = ''
-  for (const character of text) {
-    remaining -= units(character)
-    if (remaining < 0) break
-    result += character
-  }
-  return result.trimEnd() + '…'
-}
-
 const seating: Role[] = [
   'library',
   'insight',
@@ -122,7 +131,8 @@ function workspace(
   rows: number,
   narrow: boolean,
   groups: Map<string, Task[]>,
-  selected: string
+  selected: string,
+  directory: Map<Role, Toolkit[]>
 ) {
   const nodes: Station[] = []
   desks.forEach((role, index) => {
@@ -135,9 +145,8 @@ function workspace(
     const edge = Math.abs((offset / (rows - 1)) * 2 - 1)
     const tools = toolsFor(role)
     const activeTools = tools.filter((tool) => groups.has(tool.id))
-    const visible = activeTools.length ? previewTools(activeTools, groups, selected) : tools.slice(0, 1)
-    if (activeTools.length > 2)
-      visible.sort((first, second) => Number(second.id === selected) - Number(first.id === selected))
+    const kits = directory.get(role) ?? []
+    const front = stackFront(tools, activeTools, selected)
     const all = activeTools.flatMap((tool) => groups.get(tool.id) ?? [])
     const origin: Point = narrow
       ? [250 + side * (164 - edge * 60), 61 + offset * 168]
@@ -150,49 +159,60 @@ function workspace(
       worker: true,
       members: all
     })
-    if (narrow) {
-      if (visible.length) {
-        const tool = visible.find((tool) => tool.id === selected) ?? visible[0]
-        nodes.push({
-          id: tool.id,
-          name: tool.name,
-          point: [origin[0], origin[1] + 88],
-          aggregate: activeTools.length > 1,
-          role,
-          members: all,
-          planned: tool.planned
-        })
-      }
-      return
-    }
-    const overflow = activeTools.length > 2
-    visible.slice(0, 2).forEach((tool, position) => {
-      const more = overflow && position === 1
-      const point: Point = [
-        540 + side * (436 - edge * edge * 106),
-        origin[1] + (position - (Math.min(visible.length, 2) - 1) / 2) * 54
-      ]
-      nodes.push({
-        id: more ? 'more:' + role : tool.id,
-        name: more ? t('moreTools', { count: activeTools.length - 1 }) : tool.name,
-        point,
-        role,
-        adjacent: visible.length > 1,
-        planned: tool.planned,
-        members: more
-          ? activeTools.filter((item) => item !== visible[0]).flatMap((item) => groups.get(item.id) ?? [])
-          : (groups.get(tool.id) ?? [])
-      })
+    if (!front) return
+    const stack = tools.length > 1 || kits[0]?.path ? { front, kits, count: tools.length } : undefined
+    const point: Point = narrow
+      ? [origin[0], origin[1] + 88]
+      : [540 + side * (436 - edge * edge * 106), origin[1]]
+    nodes.push({
+      id: stack ? 'stack:' + role : front.id,
+      name: front.name,
+      point,
+      role,
+      stack,
+      aggregate: activeTools.length > 1,
+      planned: tools.every((tool) => tool.planned),
+      members: all
     })
   })
   return nodes
 }
 
-function link(from: Point, to: Point, child: boolean, system: boolean) {
+function spreadNetwork(plan: ReturnType<typeof toolkitLayout>, groups: Map<string, Task[]>) {
+  const nodes: Station[] = []
+  for (const { role, kits, point } of plan.branches) {
+    const boxes = kits.map((kit) => ({
+      kit,
+      role,
+      id: kit.id,
+      name: kit.path,
+      point: kit.point,
+      members: kit.tools.flatMap((tool) => groups.get(tool.id) ?? [])
+    }))
+    nodes.push(
+      {
+        id: 'role:' + role,
+        role,
+        worker: true,
+        point,
+        name: roles[role].title,
+        members: boxes.flatMap((box) => box.members)
+      },
+      ...boxes
+    )
+  }
+  return nodes
+}
+
+function trunk([cx, cy]: Point, [x, y]: Point) {
+  return `M${cx} ${cy} H38 Q14 ${cy} 14 ${cy + 24} V${y - 18} Q14 ${y} 32 ${y} H${x}`
+}
+
+function link(from: Point, to: Point, child: boolean, system: boolean, halfWidth = 78) {
   const [ax, ay] = from
   const [bx, by] = to
   if (child) {
-    const port = bx + Math.sign(ax - bx) * 78
+    const port = bx + Math.sign(ax - bx) * halfWidth
     const middle = (ax + port) / 2
     return 'M' + from + ' C' + [middle, ay] + ' ' + [middle, by] + ' ' + [port, by]
   }
@@ -308,9 +328,14 @@ export default function Network({
   const task = tasks.find((item) => item.id === primaryId) ?? selectedTask
   const chosen = (item: Task) => selectedIds.has(item.id)
   const visible = (item: Task) => active(item) || !!frame?.lingering.has(item.id)
+  const [full, setFull] = useState(() => read<boolean>('network.expanded', false) === true)
+  const [kitMenu, setKitMenu] = useState<Role | 'all'>()
+  const [wide, setWide] = useState(false)
+  const findButton = useRef<HTMLButtonElement>(null)
   const positionsKey = monitoring ? groupKey + '.positions' : 'positions.v4'
 
   const [system, setSystem] = useState(false)
+  const spread = full && !system
   const [avatar, setAvatar] = useState(() => read('avatar.v2', 'grok'))
   const [expanded, setExpanded] = useState('')
   const [hoverRole, setHoverRole] = useState<Role>()
@@ -334,8 +359,17 @@ export default function Network({
     media.addEventListener('change', resize)
     return () => media.removeEventListener('change', resize)
   }, [])
-  const order = [...seating, ...roleIds.filter((role) => !seating.includes(role))].filter(
-    (role) => !monitoring || role.startsWith('custom_') || toolsFor(role).length > 0
+  const directory = useMemo(() => toolkitsFor(connectors), [connectors])
+  const order = useMemo(
+    () =>
+      [...seating, ...roleIds.filter((role) => !seating.includes(role))].filter(
+        (role) => !monitoring || role.startsWith('custom_') || directory.has(role)
+      ),
+    [directory]
+  )
+  const plan = useMemo(
+    () => (spread ? toolkitLayout(order, directory, narrow) : undefined),
+    [order, directory, narrow, spread]
   )
   const pageCount = order.length <= 12 ? 1 : Math.ceil(order.length / 10)
   const [bank, setBank] = useState(0)
@@ -352,32 +386,48 @@ export default function Network({
     } else if (lastCount.current > order.length) setBank(page)
     lastCount.current = order.length
   }, [order.length, pageCount, page])
-  const center: Point = system
-    ? narrow
-      ? [280, 337]
-      : [480, 265]
-    : narrow
-      ? [250, 61 + (rows - 1) * 84]
-      : [540, 85 + (rows - 1) * 56]
-  const width = system ? (narrow ? 560 : 960) : narrow ? 500 : 1080
-  const height = system ? (narrow ? 670 : 554) : narrow ? rows * 168 + 14 : rows * 112 + 68
-  const radius = system ? 59 : narrow ? 77 : 95
-  const layoutKey = (id: string) => width + ':' + (system ? 0 : rows) + ':' + id
+  const center: Point = plan
+    ? plan.center
+    : system
+      ? narrow
+        ? [280, 337]
+        : [480, 265]
+      : narrow
+        ? [250, 61 + (rows - 1) * 84]
+        : [540, 85 + (rows - 1) * 56]
+  const width = plan ? plan.width : system ? (narrow ? 560 : 960) : narrow ? 500 : 1080
+  const height = plan
+    ? plan.height
+    : system
+      ? narrow
+        ? 670
+        : 554
+      : narrow
+        ? rows * 168 + 14
+        : rows * 112 + 68
+  const viewport: Point = [width / 2, height / 2]
+  const radius = spread ? (narrow ? 60 : 80) : system ? 59 : narrow ? 77 : 95
+  const layoutPrefix = spread ? 'full:' + width + ':' + height + ':' : width + ':' + (system ? 0 : rows) + ':'
+  const layoutKey = (id: string) => layoutPrefix + id
   const drag = useRef<{ id: string; from: Point; origin: Point; moved: boolean } | null>(null)
   const current = last(task)
   const groups = traffic(tasks, selectedIds, system, frame?.lingering)
   const selected = pathFor(task, system).at(-1) ?? 'bot'
-  const nodes: Station[] = system
-    ? stages.map((name, index) => ({
-        id: 'stage' + index,
-        name,
-        stage: index,
-        members: groups.get('stage' + index) ?? [],
-        point: (narrow ? narrowStages : layout)[index]
-      }))
-    : workspace(desks, rows, narrow, groups, selected)
-  const position = (id: string): Point =>
-    saved[layoutKey(id)] ?? nodes.find((node) => node.id === id)?.point ?? center
+  const nodes: Station[] = plan
+    ? spreadNetwork(plan, groups)
+    : system
+      ? stages.map((name, index) => ({
+          id: 'stage' + index,
+          name,
+          stage: index,
+          members: groups.get('stage' + index) ?? [],
+          point: (narrow ? narrowStages : layout)[index]
+        }))
+      : workspace(desks, rows, narrow, groups, selected, directory)
+  const byNode = new Map(nodes.map((node) => [node.id, node]))
+  const boxes = plan?.branches.flatMap((branch) => branch.kits)
+  const currentKit = boxes?.find((box) => box.tools.some((tool) => tool.id === selected))
+  const position = (id: string): Point => saved[layoutKey(id)] ?? byNode.get(id)?.point ?? center
   const direction = nodes.find(
     (node) => node.id === selected || (node.worker && node.members.includes(task))
   )?.role
@@ -410,7 +460,16 @@ export default function Network({
     save('avatar.v2', id)
     setPick(false)
   }
-  const shared = nodes.find((item) => item.id === expanded)
+  const shared =
+    byNode.get(expanded) ??
+    (spread && groups.has(expanded)
+      ? {
+          name: connectors.find((tool) => tool.id === expanded)?.name ?? '',
+          aggregate: false,
+          role: undefined,
+          members: groups.get(expanded)!
+        }
+      : undefined)
   // The map prioritizes selected tasks. Keep the picker rows still while toggling them.
   const sharedTasks = shared ? [...shared.members].sort((a, b) => b.number - a.number) : []
   const aim = Math.atan2(top - center[1], left - center[0])
@@ -419,7 +478,7 @@ export default function Network({
     bot.current?.style.setProperty('--eye-y', Math.sin(angle) * 14 + 'px')
   }
   useEffect(() => look(aim), [current.eventId, aim, system, width])
-  function toPoint(event: PointerEvent): Point {
+  function toPoint(event: { clientX: number; clientY: number }): Point {
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(
       drawing.current!.getScreenCTM()!.inverse()
     )
@@ -427,7 +486,32 @@ export default function Network({
   }
   function open(id: string) {
     setExpanded('')
-    inspect(id.replace(/^more:/, 'role:'))
+    setPick(false)
+    const node = byNode.get(id)
+    if (node?.stack) {
+      setKitMenu(kitMenu === node.role ? undefined : node.role)
+    } else if (node?.kit) {
+      focusBox(node.kit)
+    } else {
+      setKitMenu(undefined)
+      inspect(id)
+    }
+  }
+  function choose(id: string, members: Task[]) {
+    setKitMenu(undefined)
+    setPick(false)
+    if (members.length > 1) setExpanded(expanded === id ? '' : id)
+    else if (members[0]) {
+      setExpanded('')
+      focus(members[0].id)
+    }
+  }
+  function closeMenu() {
+    setKitMenu(undefined)
+    if (kitMenu === 'all') return findButton.current?.focus({ preventScroll: true })
+    drawing.current
+      ?.querySelector<SVGGElement>('.kit-stack .station-target[aria-expanded="true"]')
+      ?.focus({ preventScroll: true })
   }
   function start(event: PointerEvent, id = '') {
     if (event.button !== 0) return
@@ -435,6 +519,7 @@ export default function Network({
     event.preventDefault()
     setExpanded('')
     setPick(false)
+    if (!byNode.get(id)?.stack) setKitMenu(undefined)
     drawing.current!.setPointerCapture(event.pointerId)
     drag.current = { id, from: toPoint(event), origin: id ? position(id) : pan, moved: false }
   }
@@ -446,13 +531,17 @@ export default function Network({
     const [dx, dy] = [px - currentDrag.from[0], py - currentDrag.from[1]]
     if (!currentDrag.moved && Math.hypot(dx, dy) < 5) return
     currentDrag.moved = true
+    if (kitMenu) setKitMenu(undefined)
     const { origin, id } = currentDrag
     if (!id) return setPan([origin[0] + dx, origin[1] + dy])
+    const box = byNode.get(id)?.kit
+    const padX = box ? box.width / 2 + 6 : spread ? 56 : 90,
+      padY = box ? box.height / 2 + 6 : 64
     setSaved({
       ...saved,
       [layoutKey(id)]: [
-        limit(origin[0] + dx / zoom, 90, width - 90),
-        limit(origin[1] + dy / zoom, 64, height - 85)
+        limit(origin[0] + dx / zoom, padX, width - padX),
+        limit(origin[1] + dy / zoom, padY, height - (box ? padY : 85))
       ]
     })
   }
@@ -467,8 +556,60 @@ export default function Network({
     setZoom(1)
     setPan([0, 0])
   }
+  // Focus can fall back to the document after closing a tool or character dialog.
+  useEffect(() => {
+    if (!wide) return
+    function restore(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      setWide(false)
+      fit()
+    }
+    document.addEventListener('keydown', restore)
+    return () => document.removeEventListener('keydown', restore)
+  }, [wide])
+  const maxZoom = spread ? Math.max(4, Math.ceil(height / 350), Math.ceil(width / 450)) : 2
+  function scale(value: number, anchor: Point = viewport) {
+    const next = limit(value, 0.6, maxZoom)
+    const ratio = next / zoom
+    setPan([0, 1].map((i) => pan[i] * ratio + (anchor[i] - viewport[i]) * (1 - ratio)) as Point)
+    setZoom(next)
+  }
+  function locate(id: string) {
+    const kit = boxes?.find((box) => box.tools.some((tool) => tool.id === id))
+    if (!kit) return
+    focusBox(kit, id)
+    const target = drawing.current?.querySelector<SVGGElement>('[data-tool="' + id + '"] .station-target')
+    target?.focus({ preventScroll: true })
+  }
+  function focusBox(kit: KitBox, id?: string) {
+    const scaleToFit = Math.min(width / (kit.width + 80), height / (kit.height + 80))
+    const readable = 1 / (drawing.current?.getScreenCTM()?.a ?? 1)
+    const next = Math.min(maxZoom, Math.max(id ? readable : 1, Math.min(scaleToFit, readable * 1.25)))
+    const [x, y] = position(kit.id)
+    const [dx, dy] =
+      id && scaleToFit < next
+        ? toolPoint(
+            kit,
+            kit.tools.findIndex((tool) => tool.id === id)
+          ).map((v, i) => v + (i ? cell.height : cell.width) / 2)
+        : [0, 0]
+    setPan([(viewport[0] - x - dx) * next, (viewport[1] - y - dy) * next])
+    setZoom(next)
+    setKitMenu(undefined)
+    setExpanded('')
+  }
+  function changeMode(next: boolean) {
+    if (!next) setWide(false)
+    setFull(next)
+    save('network.expanded', next)
+    changeView(false)
+    if (!next && focusedRole && pageCount > 1) setBank(focusedPage)
+  }
   function changeView(showStages: boolean) {
+    setKitMenu(undefined)
     setHoverRole(undefined)
+    if (showStages) setWide(false)
     setSystem(showStages)
     setExpanded('')
     setPick(false)
@@ -476,7 +617,9 @@ export default function Network({
   }
   return (
     <section
-      className={'network' + (system ? ' architecture' : '')}
+      className={
+        'network' + (system ? ' architecture' : spread ? ' spread' : ' stacked') + (wide ? ' enlarged' : '')
+      }
       onPointerMove={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect()
         pointer.current = [event.clientX - bounds.left, event.clientY - bounds.top]
@@ -487,14 +630,15 @@ export default function Network({
         look(aim)
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && (pick || expanded)) {
+        if (event.key === 'Escape' && (pick || expanded || kitMenu)) {
+          if (kitMenu) closeMenu()
           event.preventDefault()
           setPick(false)
           setExpanded('')
         }
       }}
     >
-      <PaperField paused={paused} muted={system} light={light} pointer={pointer} />
+      <PaperField paused={paused} muted={system || spread} light={light} pointer={pointer} />
       <div className="mapbar">
         <div className="switch">
           <button aria-pressed={!system} onClick={() => changeView(false)}>
@@ -507,11 +651,34 @@ export default function Network({
           </button>
         </div>
         <div className="map-actions">
+          {!system && (
+            <div className="switch kit-switch" role="group" aria-label={t('layout')}>
+              <button
+                aria-pressed={!full}
+                aria-label={t('stack')}
+                title={t('stackHint')}
+                onClick={() => changeMode(false)}
+              >
+                <Layers />
+                <span>{t('stack')}</span>
+              </button>
+              <button
+                aria-pressed={full}
+                aria-label={t('expandAll')}
+                title={t('expandHint')}
+                onClick={() => changeMode(true)}
+              >
+                <UnfoldHorizontal />
+                <span>{t('expandAll')}</span>
+              </button>
+            </div>
+          )}
           <button
             className="picker"
             aria-label={t('switchAvatar')}
             aria-expanded={pick}
             onClick={() => {
+              setKitMenu(undefined)
               setPick(!pick)
               setExpanded('')
             }}
@@ -573,6 +740,7 @@ export default function Network({
                 <button
                   className="square"
                   aria-label={t('configurePet')}
+                  title={t('configurePet')}
                   onClick={() => {
                     setPick(false)
                     setConfigurePet(true)
@@ -606,6 +774,23 @@ export default function Network({
           </div>
         )}
       </div>
+      {kitMenu === 'all' && boxes ? (
+        <KitMenu kits={boxes} right={false} groups={groups} open={locate} close={closeMenu} />
+      ) : (
+        kitMenu &&
+        kitMenu !== 'all' &&
+        directory.has(kitMenu) && (
+          <KitMenu
+            key={kitMenu}
+            role={kitMenu}
+            kits={directory.get(kitMenu)!}
+            right={position('stack:' + kitMenu)[0] > center[0]}
+            open={open}
+            close={closeMenu}
+            groups={groups}
+          />
+        )
+      )}
       <svg
         ref={drawing}
         className="drawing"
@@ -615,7 +800,7 @@ export default function Network({
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={() => (drag.current = null)}
-        onWheel={(event) => setZoom((value) => limit(value + (event.deltaY < 0 ? 0.1 : -0.1), 0.6, 2))}
+        onWheel={(event) => scale(zoom * (event.deltaY < 0 ? 1.12 : 1 / 1.12), toPoint(event))}
       >
         <defs>
           <radialGradient id="bloom">
@@ -629,13 +814,14 @@ export default function Network({
         <g
           key={width}
           transform={
-            coords(pan) + coords(center) + ' scale(' + zoom + ') ' + coords([-center[0], -center[1]])
+            coords(pan) + coords(viewport) + ' scale(' + zoom + ') ' + coords([-viewport[0], -viewport[1]])
           }
         >
           {nodes.map((node) => {
             const child = !system && !node.worker
-            if (child && narrow) return null
+            if (child && narrow && !spread) return null
             const parent = child ? position('role:' + node.role) : center
+            const [x, y] = position(node.id)
             const busy = node.members.some(visible)
             const primary = node.members.some(chosen)
             const running = node.members.some((member) => last(member).status === 'running')
@@ -647,7 +833,17 @@ export default function Network({
             return (
               <Thread
                 key={node.id}
-                path={link(parent, position(node.id), child, system)}
+                path={
+                  spread && narrow && node.worker
+                    ? trunk(center, [x, y])
+                    : link(
+                        parent,
+                        position(node.id),
+                        child,
+                        system,
+                        node.kit ? node.kit.width / 2 : undefined
+                      )
+                }
                 busy={busy}
                 running={running}
                 primary={primary || (!!node.role && hoverRole === node.role)}
@@ -668,6 +864,28 @@ export default function Network({
             const member = members[0]
             const running = members.some((item) => last(item).status === 'running')
             const [px, py] = position(node.id)
+            if (node.kit)
+              return (
+                <g
+                  key={node.id}
+                  transform={coords([px, py])}
+                  className={'station kit-station' + (busy ? ' busy' : '') + (primary ? ' chosen' : '')}
+                  style={{ '--role': tone } as CSSProperties}
+                >
+                  <KitNode
+                    kit={node.kit}
+                    groups={groups}
+                    selected={selectedIds}
+                    replay={replay}
+                    expanded={expanded}
+                    start={start}
+                    open={open}
+                    choose={choose}
+                    focusKit={() => focusBox(node.kit!)}
+                    onHover={setHoverRole}
+                  />
+                </g>
+              )
             const size = narrow ? 84 : 80
             const workerLabel =
               node.role === hoverRole && node.role ? roleCount(node.role) : compact(node.name, 13)
@@ -680,19 +898,15 @@ export default function Network({
                   ? last(member).title
                   : ''
             const label = compact(node.name, system ? 17 : 14)
-            function choose() {
-              if (members.length > 1) {
-                setExpanded(expanded === node.id ? '' : node.id)
-                setPick(false)
-              } else if (member) focus(member.id)
-            }
             return (
               <g
                 key={node.id}
                 transform={coords([px, py])}
+                data-role={node.role}
                 style={{ '--role': tone } as CSSProperties}
                 className={
                   'station' +
+                  (node.stack ? ' kit-stack' : '') +
                   (busy ? ' busy' : '') +
                   (primary ? ' chosen' : '') +
                   (running ? ' live' : '') +
@@ -703,7 +917,8 @@ export default function Network({
                 <g
                   tabIndex={0}
                   role="button"
-                  aria-label={node.name}
+                  aria-label={node.stack ? t('openKits', { role: roles[node.role!].title }) : node.name}
+                  aria-expanded={node.stack ? kitMenu === node.role : undefined}
                   className="station-target"
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -721,7 +936,9 @@ export default function Network({
                     {node.name} ·{' '}
                     {node.worker && node.role
                       ? t('openRole', { tools: roleCount(node.role) })
-                      : t(system ? 'openStage' : 'openCapabilities')}
+                      : node.stack
+                        ? toolkitCount(node.stack.kits.length) + ' · ' + roleCount(node.role!)
+                        : t(system ? 'openStage' : 'openCapabilities')}
                   </title>
                   {node.worker && node.role ? (
                     <>
@@ -750,6 +967,16 @@ export default function Network({
                         <path d="M39 -4l4 4-4 4" />
                       </g>
                     </>
+                  ) : node.stack ? (
+                    <>
+                      <StackLabel stack={node.stack} label={compact(node.name, 12)} />
+                      {!narrow && (busy || node.stack.kits.length > 1) && (
+                        <text className="activity-caption" y="43">
+                          {busy && <title>{caption}</title>}
+                          {busy ? compact(caption, 20) : toolkitCount(node.stack.kits.length)}
+                        </text>
+                      )}
+                    </>
                   ) : !system ? (
                     <>
                       <rect className="tool-label" x="-78" y="-19" width="156" height="38" rx="10" />
@@ -766,7 +993,7 @@ export default function Network({
                         {label}
                       </text>
                       <path className="chevron" d="M60 -4l4 4-4 4" />
-                      {busy && !node.adjacent && !narrow && (
+                      {busy && !narrow && (
                         <text className="activity-caption" y="40">
                           <title>{caption}</title>
                           {compact(caption, 20)}
@@ -806,17 +1033,17 @@ export default function Network({
                     }
                     transform={coords([
                       narrow && !system ? (px < center[0] ? -49 : 49) : px < center[0] ? -45 : 45,
-                      narrow && !system ? -132 : system ? -25 : -22
+                      narrow && !system ? -132 : node.stack ? -31 : system ? -25 : -22
                     ])}
                     onPointerDown={(event) => {
                       event.preventDefault()
                       event.stopPropagation()
                     }}
-                    onClick={choose}
+                    onClick={() => choose(node.id, members)}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault()
-                        choose()
+                        choose(node.id, members)
                       }
                     }}
                   >
@@ -906,19 +1133,18 @@ export default function Network({
         </g>
       </svg>
       {configurePet && (
-        <Modal title={t('petAnimation')} close={() => setConfigurePet(false)}>
-          <PetSetup
-            clips={clips}
-            close={() => setConfigurePet(false)}
-            commit={(next) => {
-              setClips(next)
-              chooseAvatar(next.idle ? 'pet' : 'grok')
-              setConfigurePet(false)
-            }}
-          />
-        </Modal>
+        <PetSetup
+          title={t(clips.idle ? 'configurePet' : 'importMedia')}
+          clips={clips}
+          close={() => setConfigurePet(false)}
+          commit={(next) => {
+            setClips(next)
+            chooseAvatar(next.idle ? 'pet' : 'grok')
+            setConfigurePet(false)
+          }}
+        />
       )}
-      {!system && pageCount > 1 && (
+      {!system && !spread && pageCount > 1 && (
         <div className="group-pages">
           <button
             aria-label={t('previousGroups')}
@@ -958,13 +1184,46 @@ export default function Network({
       )}
       <div className="mapfoot">
         <div className="zoom">
-          <button aria-label={t('zoomOut')} onClick={() => setZoom(Math.max(0.6, zoom - 0.1))}>
+          {spread && (
+            <>
+              <button
+                ref={findButton}
+                className="find-tool"
+                aria-label={t('findTool')}
+                title={t('findTool')}
+                aria-expanded={kitMenu === 'all'}
+                onClick={() => {
+                  setExpanded('')
+                  setPick(false)
+                  setKitMenu(kitMenu === 'all' ? undefined : 'all')
+                }}
+              >
+                <Search />
+              </button>
+              <button
+                aria-label={t(wide ? 'restore' : 'maximize')}
+                title={t(wide ? 'restore' : 'maximize')}
+                onClick={() => {
+                  setWide(!wide)
+                  fit()
+                }}
+              >
+                {wide ? <Minimize2 /> : <Maximize2 />}
+              </button>
+              {currentKit && primaryId && (
+                <button title={t('locateTask')} aria-label={t('locateTask')} onClick={() => locate(selected)}>
+                  <LocateFixed />
+                </button>
+              )}
+            </>
+          )}
+          <button aria-label={t('zoomOut')} onClick={() => scale(spread ? zoom / 1.25 : zoom - 0.1)}>
             <Minus />
           </button>
           <button title={t('resetZoom')} onClick={fit}>
             {Math.round(zoom * 100)}%
           </button>
-          <button aria-label={t('zoomIn')} onClick={() => setZoom(Math.min(2, zoom + 0.1))}>
+          <button aria-label={t('zoomIn')} onClick={() => scale(spread ? zoom * 1.25 : zoom + 0.1)}>
             <Plus />
           </button>
           <button aria-label={t('center')} onClick={fit}>
@@ -974,8 +1233,11 @@ export default function Network({
             aria-label={t('resetLayout')}
             onClick={() => {
               fit()
-              setSaved({})
-              save(positionsKey, {})
+              const reset = Object.fromEntries(
+                Object.entries(saved).filter(([key]) => !key.startsWith(layoutPrefix))
+              )
+              setSaved(reset)
+              save(positionsKey, reset)
             }}
           >
             <RotateCcw />

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cadence, demoFrames, pathFor, previewTools, signal, traffic } from '../src/core/traffic'
+import { cadence, demoFrames, pathFor, stackFront, signal, traffic } from '../src/core/traffic'
 import { connectors } from '../src/core/catalog'
 import { last } from '../src/core/runtime'
 
@@ -46,22 +46,17 @@ test('回放帧内的事件按任务单调递增且不超前，已完成任务�
   })
 })
 
-test('岗位总览始终为长工具列表预留入口，优先露出焦点和有任务的工具', () => {
-  const [task] = demoFrames(0)[0].tasks
+test('堆叠标签优先展示所选任务的工具，其次是活跃工具和首个工具', () => {
   const tools = Array.from({ length: 60 }, (_, index) => ({
     ...connectors[0],
     id: 'tool' + index,
     group: ['项目组', '服务' + index]
   }))
-  const groups = new Map([
-    ['tool33', [task]],
-    ['tool41', [task]]
-  ])
-  assert.deepEqual(
-    previewTools(tools, groups, 'tool59').map((tool) => tool.id),
-    ['tool33', 'tool59']
-  )
-  assert.equal(previewTools(tools.slice(0, 3), groups, 'tool59').length, 3)
+  const activeTools = [tools[33], tools[41], tools[59]]
+  assert.equal(stackFront(tools, activeTools, 'tool59'), tools[59])
+  assert.equal(stackFront(tools, activeTools, 'other'), tools[33])
+  assert.equal(stackFront(tools, [], ''), tools[0])
+  assert.equal(stackFront([], [], ''), undefined)
   assert.equal(tools.length, 60)
 })
 

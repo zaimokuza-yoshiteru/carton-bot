@@ -29,11 +29,8 @@ export function workload(tasks: Task[]) {
   return running ? t(running > 1 ? 'parallel' : 'working', { count: running }) : t('idle')
 }
 
-export function previewTools(tools: Connector[], groups: Map<string, Task[]>, selected: string) {
-  if (tools.length <= 3) return tools
-  const score = (id: string) => (id === selected ? 2 : groups.has(id) ? 1 : 0)
-  const pinned = tools.toSorted((first, second) => score(second.id) - score(first.id)).slice(0, 2)
-  return tools.filter((tool) => pinned.includes(tool))
+export function stackFront(tools: Connector[], activeTools: Connector[], selected: string) {
+  return activeTools.find((tool) => tool.id === selected) ?? activeTools[0] ?? tools[0]
 }
 
 export function pathFor(task: Task, system: boolean) {

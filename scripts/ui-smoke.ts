@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import { root, start } from '../local/server'
+import { checkClips } from './clip-smoke'
+import { checkToolkits } from './network-smoke'
 import { createReporter } from '../integrations/client'
 
 async function checkRoleViews(browser: Browser) {
@@ -113,6 +115,8 @@ async function main() {
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true })
     await checkRoleViews(browser)
+    await checkToolkits(browser)
+    await checkClips(browser, service.url)
     const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } })
     page.setDefaultTimeout(6000)
     const errors: string[] = []
@@ -205,7 +209,9 @@ async function main() {
     await pick(2)
     assert.equal(await picked.count(), 0)
     await pick(1)
+    await press('全展开')
     await shot('pilot-live')
+    await press('堆叠')
     await page.locator('.trace-id').click()
     await page.locator('.log-table').getByText('SLOW_QUERY').waitFor()
     assert.equal(await page.locator('.log-table>div').count(), 3)

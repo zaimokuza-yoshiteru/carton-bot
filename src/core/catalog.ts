@@ -41,6 +41,7 @@ export let roleIds = Object.keys(roles) as Role[]
 export type Connector = {
   // Only secondary views have a toolId. Events and commands always use the registered tool ID.
   toolId?: string
+  kitId?: string
   display?: ToolDisplay
   id: string
   name: string
@@ -383,6 +384,7 @@ export function buildWorkspace(input: Group[]) {
           name: entry.name,
           description: entry.description || t('placeholder'),
           role: group.id,
+          kitId: group.id + ':' + kit.id,
           group: kit.name === t('common') ? undefined : kit.name.split('/')
         })
       }

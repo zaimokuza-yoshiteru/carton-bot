@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { Check, Upload, X } from 'lucide-react'
-
-type Mode = 'idle' | 'working' | 'waiting'
-type Clips = Partial<Record<Mode, File>>
+import { useEffect, useId, useRef, useState } from 'react'
+import { Check, Eye, FileVideo, LockKeyhole, Upload, X } from 'lucide-react'
+import { Modal } from '../panels'
 import { messages } from '../i18n'
 import zh from '../locales/zh/pet'
 import en from '../locales/en/pet'
+
+type Mode = 'idle' | 'working' | 'waiting'
+type Clips = Partial<Record<Mode, File>>
 const t = messages(zh, en)
 const slots: Mode[] = ['idle', 'working', 'waiting']
 
@@ -18,7 +19,7 @@ function storage(value?: Clips) {
       const database = open.result
       const transaction = database.transaction('clips', value ? 'readwrite' : 'readonly')
       const store = transaction.objectStore('clips')
-      const request = value ? store.put(value, 'pet') : store.get('pet')
+      const request = !value ? store.get('pet') : value.idle ? store.put(value, 'pet') : store.delete('pet')
       transaction.oncomplete = () => {
         database.close()
         resolve(value ?? request.result ?? {})
@@ -74,29 +75,39 @@ export function PetVideo({ file, paused = false }: { file: File; paused?: boolea
 }
 
 export function PetSetup({
+  title,
   clips,
   commit,
   close
 }: {
+  title: string
   clips: Clips
   commit: (clips: Clips) => void
   close: () => void
 }) {
   const [draft, setDraft] = useState<Clips>(clips)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'checking' | 'saving' | ''>('')
+  const [confirming, setConfirming] = useState(false)
   const [preview, setPreview] = useState<Mode>('idle')
+  const defaultInput = useRef<HTMLInputElement>(null)
+  const labels = useId()
   const selected = draft[preview] ?? draft.idle
+  function cancel() {
+    if (busy === 'saving') return
+    if (confirming) setConfirming(false)
+    else close()
+  }
   async function choose(slot: Mode, file?: File) {
     if (!file) return
     setError('')
     if (!file.name.toLowerCase().endsWith('.webm')) return setError(t('file'))
-    setBusy(true)
+    setBusy('checking')
     const video = document.createElement('video')
     const url = URL.createObjectURL(file)
     try {
       await new Promise<void>((resolve, reject) => {
-        video.onloadeddata = () => resolve()
+        video.onloadeddata = () => (video.videoWidth && video.videoHeight ? resolve() : reject())
         video.onerror = () => reject()
         video.src = url
       })
@@ -105,69 +116,146 @@ export function PetSetup({
     } catch {
       setError(t('play'))
     } finally {
+      video.removeAttribute('src')
+      video.load()
       URL.revokeObjectURL(url)
-      setBusy(false)
+      setBusy('')
     }
   }
   async function persist(next: Clips) {
-    setBusy(true)
+    setBusy('saving')
+    setError('')
     try {
       await storage(next)
       commit(next)
     } catch {
       setError(t('storage'))
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
   return (
-    <div className="pet-setup">
-      <div className="pet-preview">{selected ? <PetVideo file={selected} /> : <Upload />}</div>
-      <p>{t('help')}</p>
-      {slots.map((slot) => (
-        <div className="clip" key={slot}>
-          <span>
-            {t(slot)}
-            {slot === 'idle' ? ' *' : ''}
-          </span>
-          <label>
-            <Upload />
-            {draft[slot]?.name ?? t('choose')}
-            <input
-              aria-label={t(slot)}
-              type="file"
-              accept="video/webm,.webm"
-              disabled={busy}
-              onChange={(event) => {
-                choose(slot, event.target.files?.[0])
-                event.target.value = ''
-              }}
-            />
-          </label>
-          {draft[slot] && (
-            <button
-              aria-label={t('remove', { slot: t(slot) })}
-              className="square"
-              onClick={() => setDraft({ ...draft, [slot]: undefined })}
-            >
-              <X />
-            </button>
+    <Modal title={title} close={cancel}>
+      <div className="pet-setup">
+        <div inert={confirming || !!busy}>
+          <p>{t('help')}</p>
+          <div className="pet-preview">
+            {selected ? (
+              <>
+                <PetVideo file={selected} />
+                <span role="status">
+                  {t(preview)}
+                  {!draft[preview] && ' · ' + t('fallback')}
+                </span>
+              </>
+            ) : (
+              <button onClick={() => defaultInput.current?.click()}>
+                <FileVideo />
+                {t('empty')}
+              </button>
+            )}
+          </div>
+          {slots.map((slot) => {
+            const file = draft[slot]
+            const required = slot === 'idle'
+            const labelId = labels + slot
+            return (
+              <div className="clip" key={slot}>
+                <span>
+                  {t(slot)}
+                  {required && <b aria-hidden="true"> *</b>}
+                </span>
+                <label>
+                  {file ? <FileVideo /> : <Upload />}
+                  <bdi id={labelId}>{file?.name ?? t(required ? 'choose' : 'fallback')}</bdi>
+                  <input
+                    ref={required ? defaultInput : null}
+                    aria-label={t(slot)}
+                    aria-required={required}
+                    aria-describedby={labelId}
+                    title={file ? t('replace', { slot: t(slot) }) + ' · ' + file.name : t('choose')}
+                    type="file"
+                    accept="video/webm,.webm"
+                    onChange={(event) => {
+                      choose(slot, event.target.files?.[0])
+                      event.target.value = ''
+                    }}
+                  />
+                </label>
+                <button
+                  className="square clip-view"
+                  title={t('preview', { slot: t(slot) })}
+                  aria-label={t('preview', { slot: t(slot) })}
+                  aria-pressed={!!selected && preview === slot}
+                  disabled={!file && !draft.idle}
+                  onClick={() => setPreview(slot)}
+                >
+                  <Eye />
+                </button>
+                {file && !required && (
+                  <button
+                    aria-label={t('remove', { slot: t(slot) })}
+                    title={t('remove', { slot: t(slot) })}
+                    className="square"
+                    onClick={() => {
+                      setError('')
+                      setDraft({ ...draft, [slot]: undefined })
+                      if (!draft.idle && preview === slot) setPreview('idle')
+                    }}
+                  >
+                    <X />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {busy ? (
+          <p role="status">{t(busy)}</p>
+        ) : confirming ? (
+          <p role="alert">{t('confirm')}</p>
+        ) : (
+          <p className="clip-local">
+            <LockKeyhole />
+            {t('local')}
+          </p>
+        )}
+        <div className="clip-actions">
+          {confirming ? (
+            <>
+              <button autoFocus onClick={cancel} disabled={!!busy}>
+                {t('keep')}
+              </button>
+              <button className="clip-delete" disabled={!!busy} onClick={() => persist({})}>
+                {t('delete')}
+              </button>
+            </>
+          ) : (
+            <>
+              {clips.idle && (
+                <button
+                  className="clip-remove"
+                  disabled={!!busy}
+                  onClick={() => {
+                    setError('')
+                    setConfirming(true)
+                  }}
+                >
+                  {t('removeAll')}
+                </button>
+              )}
+              <button onClick={cancel} disabled={busy === 'saving'}>
+                {t('cancel')}
+              </button>
+              <button className="primary" disabled={!draft.idle || !!busy} onClick={() => persist(draft)}>
+                <Check />
+                {t('save')}
+              </button>
+            </>
           )}
         </div>
-      ))}
-      {error && <p role="alert">{error}</p>}
-      <div className="clip-actions">
-        {clips.idle && (
-          <button disabled={busy} onClick={() => persist({})}>
-            {t('removeAll')}
-          </button>
-        )}
-        <button onClick={close}>{t('cancel')}</button>
-        <button className="primary" disabled={!draft.idle || busy} onClick={() => persist(draft)}>
-          <Check />
-          {t('save')}
-        </button>
       </div>
-    </div>
+    </Modal>
   )
 }

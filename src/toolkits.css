@@ -1,0 +1,313 @@
+.network {
+  container-type: inline-size;
+}
+.kit-switch button {
+  gap: 6px;
+  white-space: nowrap;
+}
+.kit-stack .stack-layer {
+  fill: color-mix(in srgb, currentColor 8%, var(--void));
+  stroke: color-mix(in srgb, currentColor 30%, var(--lines));
+  stroke-width: 1.4;
+  transition: transform 0.18s ease;
+}
+.kit-stack .stack-layer:first-child {
+  fill: color-mix(in srgb, currentColor 15%, var(--void));
+}
+.kit-stack .station-target:is(:hover, :focus-visible, [aria-expanded='true']) .stack-layer {
+  transform: translateY(-3px);
+}
+.kit-stack .station-target:is(:hover, :focus-visible, [aria-expanded='true']) .stack-layer:first-child {
+  transform: translateY(-6px);
+}
+.kit-stack .stack-counter {
+  fill: color-mix(in srgb, currentColor 11%, var(--void));
+}
+.kit-stack .stack-total {
+  text-anchor: middle;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  fill: color-mix(in srgb, currentColor 65%, var(--ink-map));
+}
+.kit-stack .station-target[aria-expanded='true'] .tool-label {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.network .kit-pop {
+  z-index: 3;
+  position: absolute;
+  top: 66px;
+  left: 18px;
+  width: min(324px, 100% - 36px);
+  max-height: calc(100% - 80px);
+  padding: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  color: var(--ink-map);
+  background: var(--panel);
+  border: 1px solid var(--lines);
+  box-shadow:
+    0 12px 36px #19170e1a,
+    0 1px 6px #19170e08;
+  backdrop-filter: blur(16px);
+  border-radius: 16px;
+}
+.kit-pop.align-end {
+  left: auto;
+  right: 18px;
+}
+.kit-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.kit-pop-title strong {
+  font-size: 15px;
+}
+.kit-pop-title small {
+  display: block;
+  font-size: 12px;
+  color: var(--controls);
+  margin-top: 3px;
+}
+.kit-pop-title button {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.kit-pop-list {
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 0 2px 0 0;
+}
+.kit-pop-list h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  padding: 9px 8px 5px;
+  margin: 0;
+  color: var(--controls);
+  border-top: 1px solid var(--lines);
+  overflow-wrap: anywhere;
+}
+.kit-pop-list h4 svg,
+.kit-menu-item svg:last-child {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.kit-pop-list h4 span {
+  margin-left: auto;
+}
+.kit-pop-list section + section {
+  margin-top: 6px;
+}
+.kit-menu-item {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 13px;
+  text-align: left;
+  min-height: 35px;
+  padding: 6px 8px;
+  gap: 9px;
+}
+.kit-menu-item span {
+  overflow-wrap: anywhere;
+  margin-right: auto;
+}
+.kit-menu-item > svg {
+  flex-shrink: 0;
+}
+.kit-menu-item svg:last-child,
+.kit-menu-item small {
+  color: var(--controls);
+  white-space: nowrap;
+}
+.kit-menu-item b {
+  background: var(--role);
+  padding: 1px 7px;
+  border-radius: 12px;
+  color: white;
+}
+.network.spread .drawing {
+  top: 65px;
+  height: calc(100% - 126px);
+}
+.kit-surface {
+  cursor: zoom-in;
+}
+.kit-surface .kit-bg {
+  fill: color-mix(in srgb, currentColor 4%, var(--void));
+  stroke: color-mix(in srgb, currentColor 27%, var(--lines));
+  stroke-width: 1.35;
+}
+.kit-station:is(.chosen, .busy) .kit-bg,
+.kit-surface:hover .kit-bg {
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.kit-surface:focus-visible .kit-bg {
+  stroke: var(--ink-map);
+  stroke-width: 2;
+}
+.kit-surface text {
+  fill: color-mix(in srgb, currentColor 55%, var(--ink-map));
+  font-size: 15px;
+  font-weight: 620;
+}
+.kit-surface .kit-qty {
+  text-anchor: end;
+  font-size: 14px;
+}
+.kit-chip {
+  fill: var(--panel);
+  stroke: var(--lines);
+  stroke-width: 1.25;
+}
+.kit-tool .station-target text {
+  fill: var(--ink-map);
+  font-size: 15.5px;
+  font-weight: 540;
+}
+.kit-tool .kit-glyph {
+  color: color-mix(in srgb, var(--role) 62%, var(--ink-map));
+}
+.kit-tool.reserved .kit-chip {
+  fill: var(--void);
+  stroke: var(--crease);
+  stroke-dasharray: 5 4;
+}
+.kit-tool.reserved .station-target text {
+  fill: var(--controls);
+  font-weight: 450;
+}
+.kit-tool.reserved .kit-glyph {
+  color: var(--controls);
+}
+.kit-tool:is(.picked, .working) .kit-chip {
+  fill: color-mix(in srgb, currentColor 12%, var(--void));
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.kit-tool.picked .kit-chip {
+  stroke-width: 2.6;
+}
+.kit-tool .station-target:is(:hover, :focus-visible) .kit-chip {
+  stroke: var(--ink-map);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+.kit-node .job-tag text {
+  font-size: 14px;
+}
+@container (max-width: 615px) {
+  .mapbar {
+    left: 10px;
+    right: 10px;
+  }
+  .map-actions {
+    gap: 5px;
+  }
+  .kit-switch span {
+    display: none;
+  }
+  .kit-switch button {
+    width: 32px;
+    padding: 0;
+  }
+  .kit-switch button svg {
+    display: block;
+  }
+  .switch:not(.kit-switch) button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .network .picker {
+    width: 42px;
+    padding: 0;
+  }
+  .network .picker > svg {
+    display: none;
+  }
+}
+@container (max-width: 410px) {
+  .mapbar {
+    left: 7px;
+    right: 7px;
+  }
+  .switch:not(.kit-switch) button svg {
+    display: none;
+  }
+  .switch:not(.kit-switch) button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+  .kit-switch button {
+    width: 28px;
+  }
+  .network .picker {
+    width: 35px;
+  }
+  .network .picker .character {
+    width: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kit-stack .stack-layer {
+    transition: none;
+  }
+}
+.network .kit-switch button[aria-pressed='true']:hover {
+  color: var(--void);
+  background: var(--ink-map);
+}
+.network.enlarged {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+}
+.app:has(.enlarged) :is(header, aside, .feed, .playback) {
+  visibility: hidden;
+}
+.network.spread .paper-field {
+  opacity: 0.37;
+}
+.network.spread .thread.idle:not(.primary-path) {
+  opacity: 0.96;
+}
+.network.spread .thread.idle:not(.primary-path) .thread-base {
+  stroke: color-mix(in srgb, currentColor 46%, var(--crease));
+  stroke-width: 1.6;
+  stroke-dasharray: 3.5 4;
+}
+.spread .zoom button:nth-child(4) {
+  margin-left: 0;
+  border: none;
+  border-radius: 7px;
+}
+.spread .zoom .find-tool[aria-expanded='true'] {
+  background: var(--selected);
+}
+.spread .kit-tool .station-target:focus .kit-chip {
+  fill: color-mix(in srgb, currentColor 20%, var(--void));
+  stroke: currentColor;
+  stroke-width: 2.6;
+}
+@container (max-width:670px) {
+  .network.spread .map-index {
+    display: none;
+  }
+  .network.spread .zoom button {
+    padding-inline: 7px;
+  }
+}
+@container (max-width:370px) {
+  .network.spread .zoom button {
+    padding-inline: 5px;
+  }
+}

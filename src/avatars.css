@@ -1,11 +1,14 @@
 .network .avatars {
-  width: 218px;
+  width: min(256px, 100%);
   padding: 12px;
   gap: 5px;
   color: var(--ink-map);
   background: var(--panel);
   backdrop-filter: blur(18px);
   border-color: var(--lines);
+}
+.network .avatars:lang(en) {
+  width: min(284px, 100%);
 }
 .avatars > button,
 .pet-option > button:first-child {
@@ -25,7 +28,9 @@
   border-top: 1px solid var(--lines);
 }
 .pet-option > button:first-child {
+  min-width: 0;
   flex: 1;
+  gap: 8px;
   text-align: left;
 }
 .pet-option small {
@@ -35,6 +40,10 @@
 }
 .pet-option .lucide-check {
   width: 14px;
+  margin-left: auto;
+}
+.pet-option :is(.character, .pet-add, .square) {
+  flex-shrink: 0;
 }
 .pet-add {
   width: 42px;
@@ -55,54 +64,107 @@
   object-fit: contain;
   pointer-events: none;
 }
-.pet-setup .pet-preview {
-  margin: 15px 0;
+dialog:has(.pet-setup) {
+  width: min(506px, 94vw);
+}
+.pet-setup {
+  margin-top: 8px;
+  color: var(--ink);
+}
+.pet-setup p {
+  color: var(--field-muted);
+}
+.pet-preview {
+  position: relative;
+  margin: 16px 0 18px;
   display: grid;
   place-items: center;
-  height: 142px;
-  padding: 9px;
+  height: clamp(100px, 20dvh, 164px);
   color: var(--controls);
-  border-radius: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
   background:
-    radial-gradient(circle, var(--crease) 0.6px, transparent 1px) 0 0/13px 13px,
+    radial-gradient(circle, color-mix(in srgb, var(--crease) 52%, transparent) 0.7px, transparent 1px) 0
+      0/14px 14px,
     var(--void);
 }
 .pet-preview .pet-video {
-  height: 124px;
+  position: absolute;
+  padding: 9px;
 }
-.pet-setup p {
-  margin: 8px 0 14px;
+.pet-preview button {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink);
+  border-radius: inherit;
 }
-.pet-setup .clip,
-.clip-actions {
-  display: flex;
+.pet-preview button svg {
+  width: 38px;
+  height: 38px;
+  padding: 9px;
+  background: var(--panel);
+  border: 1px solid var(--lines);
+  border-radius: 10px;
+}
+.pet-preview [role='status'] {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  border-radius: 7px;
+  background: var(--panel);
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.pet-setup .clip {
+  display: grid;
   align-items: center;
-  gap: 12px;
-  margin-top: 10px;
+  grid-template-columns: 74px minmax(0, 1fr) 30px 30px;
+  gap: 6px;
+  margin-top: 9px;
   font-size: 13px;
 }
 .clip > span {
-  flex: 0 0 76px;
+  font-weight: 550;
+}
+.clip > span b {
+  color: var(--field-focus);
 }
 .clip label {
-  flex: 1;
   position: relative;
-  overflow: hidden;
-  border-radius: 8px;
-  padding: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+  border-radius: 9px;
+  padding: 8px 10px;
+  min-height: 38px;
+  color: var(--ink);
+  border: 1px solid var(--field-line);
+  background: var(--field-bg);
   cursor: pointer;
 }
+.clip label bdi {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.clip label:has(.lucide-upload) {
+  color: var(--field-muted);
+}
+.clip label:hover {
+  border-color: var(--field-muted);
+}
 .clip label:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--field-focus);
+  outline-offset: 1px;
 }
 .clip label svg {
-  vertical-align: middle;
+  flex: none;
   height: 16px;
   width: 16px;
-  margin-right: 8px;
 }
 .clip input {
   position: absolute;
@@ -111,12 +173,65 @@
   opacity: 0;
   cursor: pointer;
 }
+.clip .clip-view[aria-pressed='true'] {
+  color: var(--field-focus);
+  background: var(--field-selected);
+}
+.pet-setup > p {
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.pet-setup .clip-local {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.clip-local svg {
+  height: 14px;
+  width: 14px;
+}
+.pet-setup [role='alert'],
+.clip-actions .clip-remove,
+.clip-actions .clip-delete {
+  color: var(--red);
+}
 .clip-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   justify-content: flex-end;
-  margin-top: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  margin-top: 14px;
+  font-size: 13px;
 }
 .clip-actions button {
-  padding: 9px 13px;
+  padding: 9px 12px;
+}
+.clip-actions .clip-remove {
+  margin-right: auto;
+}
+.clip-actions .clip-delete {
+  border: 1px solid currentColor;
+  font-weight: 600;
+}
+@media (max-width: 440px) {
+  .pet-setup .clip {
+    grid-template-columns: 66px minmax(0, 1fr) 30px 30px;
+    gap: 3px;
+  }
+  .clip label {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+  .clip-actions {
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+  .clip-actions button {
+    padding-inline: 7px;
+  }
 }
 .group-pages {
   display: flex;
