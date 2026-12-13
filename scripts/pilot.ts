@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { licenses, registry, root, runtimeFiles, sha256 } from './release'
+import { licenses, registry, root, runtimeFiles, sha256, writePublicTeam } from './release'
 
 const name = process.argv[2] ?? 'CartonBot-pilot'
 if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,79}$/.test(name)) throw Error('请使用字母、数字、下划线或连字符命名')
@@ -38,7 +38,7 @@ const files = [
 execFileSync(process.execPath, ['build/local/check.js', registry], { cwd: root, stdio: 'inherit' })
 mkdirSync(join(root, 'release'), { recursive: true })
 const stage = mkdtempSync(join(root, 'build', 'pilot-'))
-const entries = ['README.md']
+const entries = ['README.md', writePublicTeam(stage)]
 const quickStart = read('README.md')
   .split(marker)[0]
   .replace(/<!-- source build -->[\s\S]*?<!-- end build -->\n/, '')

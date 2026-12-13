@@ -1,11 +1,19 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const root = join(__dirname, '../..')
 export const licenses = ['react', 'react-dom', 'scheduler', 'lucide-react']
 export const registry = 'integrations/registry.json'
 export const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+
+// A source checkout can contain arbitrary team modules. Never copy any of them into a public build.
+export function writePublicTeam(destination: string) {
+  const entry = 'build/team/index.js'
+  mkdirSync(join(destination, 'build/team'), { recursive: true })
+  writeFileSync(join(destination, entry), "exports.team = { levels: ['read'] }\n", { flag: 'wx' })
+  return entry
+}
 
 // Both packages distribute only reviewed files, never a private registry or a whole build tree.
 export function runtimeFiles() {
@@ -28,7 +36,6 @@ export function runtimeFiles() {
     'workspace/tools',
     'workspace/team',
     'workspace/command-model',
-    'team/index',
     'workspace/contracts',
     'src/core/catalog',
     'src/core/health',

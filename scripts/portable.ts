@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { licenses, root, runtimeFiles } from './release'
+import { licenses, root, runtimeFiles, writePublicTeam } from './release'
 
 if (process.platform !== 'win32') throw Error('请在 Windows 构建免安装目录')
 const dist = join(root, 'node_modules/electron/dist')
@@ -26,6 +26,7 @@ for (const file of readdirSync(dist)) {
   }
 }
 for (const file of files) cpSync(join(root, file), join(app, file))
+writePublicTeam(app)
 for (const dependency of licenses) {
   cpSync(join(root, 'node_modules', dependency, 'LICENSE'), join(out, 'licenses', dependency + '.txt'))
 }

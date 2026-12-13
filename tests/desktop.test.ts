@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readAgents, restartDelay, supervise } from '../desktop/agents'
-import { runtimeFiles, root } from '../scripts/release'
+import { runtimeFiles, root, writePublicTeam } from '../scripts/release'
 
 test('托管仅接受本人配置的绝对路径和独立参数，拒绝重复项和内联凭据', () => {
   const home = mkdtempSync(join(tmpdir(), 'carton-agent-config-'))
@@ -103,6 +103,7 @@ test('离线包和桌面共享发布白名单，保留工作台、执行器和 Z
     files.filter((path) => path.endsWith('.json')),
     ['integrations/registry.json', 'node_modules/zod/package.json']
   )
+  assert(!files.some((path) => path.startsWith('build/team/')))
   assert(!files.some((path) => /\.local\.|\.test\.|\.token$/.test(path)))
 })
 
@@ -112,7 +113,9 @@ test('白名单中的编译文件能脱离源码目录加载工作台和执行�
     if (path.startsWith('dist/')) continue
     cpSync(join(root, path), join(stage, path))
   }
+  const entry = writePublicTeam(stage)
   const load = createRequire(join(stage, 'package.json'))
+  assert.deepEqual(load('./' + entry), { team: { levels: ['read'] } })
   assert.equal(typeof load('./build/workspace/start.js').startWorkspace, 'function')
   assert.equal(typeof load('./build/executor/index.js').Executor, 'function')
 })

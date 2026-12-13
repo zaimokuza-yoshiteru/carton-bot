@@ -16,9 +16,7 @@ function prepareApp(app: string) {
     'src/avatars/assistant.png'
   ]
   // Never run a developer's team module, even when starting the simulator.
-  for (const file of files) {
-    if (file !== 'build/team/index.js') cpSync(join(root, file), join(app, file))
-  }
+  for (const file of files) cpSync(join(root, file), join(app, file))
   mkdirSync(join(app, 'build/team'))
   writeFileSync(
     join(app, 'build/team/index.js'),
