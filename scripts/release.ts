@@ -27,6 +27,8 @@ export function runtimeFiles() {
     'workspace/planner',
     'workspace/tools',
     'workspace/team',
+    'workspace/command-model',
+    'team/index',
     'workspace/contracts',
     'src/core/catalog',
     'src/core/health',

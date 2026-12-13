@@ -22,7 +22,7 @@ import type { Conversation, Turn } from '../workspace/contracts'
 import type { Task } from './core/runtime'
 import { last } from './core/runtime'
 import { hasAssistant } from './monitor'
-import { time, Badge, Modal } from './panels'
+import { time, Badge, Modal, waitLabel } from './panels'
 import { Grok } from './avatars/Grok'
 
 function launch() {
@@ -87,7 +87,9 @@ function Steps({ task }: { task: Task }) {
           <div>
             <strong>{event.title}</strong>
             <small title={event.summary}>
-              {event.summary.replace(/ · (executor|chat_entry)(?= · |$)/, '')}
+              {event.status === 'waiting' && event.wait
+                ? waitLabel(event.wait)
+                : event.summary.replace(/ · (executor|chat_entry)(?= · |$)/, '')}
             </small>
           </div>
           <time>{time(event.timestamp)}</time>

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const levels = ['read', 'write', 'send', 'irreversible'] as const
+export const levels = ['read', 'write', 'send', 'irreversible'] as const
 export type Level = (typeof levels)[number]
 type Role =
   | 'inbox'

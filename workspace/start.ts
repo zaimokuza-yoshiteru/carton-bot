@@ -1,12 +1,13 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { Executor } from '../executor'
-import { team, type WorkspacePlugin } from './team'
-import { defaultHome, type RegistryOptions } from '../local/registry'
+import { Definitions } from '../executor/definitions'
+import { personalSettings, team, type WorkspacePlugin } from './team'
+import { defaultHome, isWorkspaceToolId, loadRegistry, type RegistryOptions } from '../local/registry'
 import { start } from '../local/server'
 import type { Monitor } from '../local/monitor'
 import { Assistant, withChat } from './assistant'
-import { configuredModel, type Model } from './planner'
+import { selectModel, type Model } from './planner'
 import { workspaceTools } from './tools'
 
 export type WorkspaceOptions = RegistryOptions & {
@@ -15,42 +16,66 @@ export type WorkspaceOptions = RegistryOptions & {
   plugin?: WorkspacePlugin
 }
 
-export async function startWorkspace({
-  home = defaultHome,
-  plugin = team,
-  model = configuredModel(),
-  ...options
-}: WorkspaceOptions = {}) {
-  mkdirSync(home, { recursive: true, mode: 0o700 })
+function compose(
+  { home = defaultHome, plugin = team, model, ...options }: WorkspaceOptions,
+  getMonitor: () => Monitor
+) {
+  const settings = personalSettings(home)
+  const builtins = workspaceTools(getMonitor)
+  const additions = plugin.tools ?? []
+  for (const { carton } of additions)
+    if (isWorkspaceToolId(carton.tool)) throw Error('工具 ID 为工作台保留 ' + carton.tool)
+  const allowed = plugin.levels ?? ['read']
+  const executor = {
+    levels: allowed.filter((level) => !settings.levels || settings.levels.includes(level)),
+    tools: [...builtins.tools, ...additions],
+    flows: [...builtins.flows, ...(plugin.flows ?? [])],
+    dryRun: plugin.dryRun || settings.dryRun,
+    credentials: plugin.credentials,
+    retentionDays: plugin.retentionDays
+  }
+  // Do not initialize a plugin model (or read endpoint settings) when it is overridden.
+  const adapter = model !== undefined ? undefined : settings.model === 'off' ? null : plugin.model
+  return { home, options, executor, registry: plugin.registry, selected: selectModel(model, adapter) }
+}
+
+export function checkWorkspace(input: WorkspaceOptions = {}) {
+  const { home, options, executor, registry } = compose(input, () => {
+    throw Error('预检期间没有运行中的监控服务')
+  })
+  const definitions = new Definitions(executor.tools, executor.flows, executor.levels)
+  return loadRegistry({ home, ...options }, withChat(definitions.registry()), registry)
+}
+
+export async function startWorkspace(input: WorkspaceOptions = {}) {
   let monitor: Monitor
   let assistant: Assistant
-  const builtins = workspaceTools(() => monitor)
+  const { home, options, executor: config, registry, selected } = compose(input, () => monitor)
+  mkdirSync(home, { recursive: true, mode: 0o700 })
   const executor = new Executor({
-    ...plugin,
+    ...config,
     database: join(home, 'executor.sqlite'),
-    tools: [...builtins.tools, ...(plugin.tools ?? [])],
-    flows: [...builtins.flows, ...(plugin.flows ?? [])],
+    onWait: (progress) => monitor.waitProgress(progress),
     report: (step) => {
       monitor.accept(step)
     }
   })
-  let closed = false
-  const close = () => {
-    if (!closed) {
-      closed = true
-      assistant?.stop()
-      return executor.close()
-    }
+  let closing: Promise<void> | undefined
+  async function shutdown() {
+    assistant?.stop()
+    await Promise.all([executor.close(), selected?.drain?.()])
   }
+  const close = () => (closing ??= shutdown())
   try {
     return await start({
       home,
       ...options,
       extension: {
         registry: withChat(executor.registry()),
+        teamRegistry: registry,
         attach(service) {
           monitor = service
-          assistant = new Assistant(executor, service, model ?? undefined)
+          assistant = new Assistant(executor, service, selected)
         },
         handle: (path, input) => assistant.handle(path, input),
         close

@@ -27,7 +27,7 @@ type Session = { turns: Turn[]; busy: boolean; running?: Conversation['running']
 const messages: Record<string, string> = {
   INVALID_ARGUMENTS: '参数不符合工具定义。请从可用能力中检查字段，再提交。',
   CAPABILITY_NOT_FOUND: '当前没有这个能力或尚未获得授权。',
-  AI_UNAVAILABLE: '无法访问模型，请检查接口地址、模型名称和认证。本机指令仍可使用。',
+  AI_UNAVAILABLE: '模型不可用，请检查适配器配置和登录状态。本机指令仍可使用。',
   AI_TIMEOUT: '模型响应超时，本轮没有调用工具。',
   AI_INVALID_OUTPUT: '模型未给出可验证的操作，本轮没有调用工具。',
   EXECUTION_FAILED: '未能确认执行结果，请先查看轨迹和审计记录。'

@@ -10,6 +10,8 @@ Carton Bot 是一个用 TypeScript 编写的本机任务工作台。你可以在
 
 <!-- source build -->
 
+**多人使用时**，请分发审核过的源码提交。每人在自己的电脑上运行独立实例，使用自己的登录和审批。参见[源码共享与个人设置](docs/source.md)。
+
 ```sh
 npm ci --ignore-scripts
 npm run build
@@ -43,7 +45,7 @@ node build/workspace/start.js
 | 新增工具和流程           | [执行器 SDK](executor/README.md) · [桌面进程托管](docs/desktop-agents.md) |
 | 理解数据存储和访问权限   | [运行边界与容量](docs/limits.md)                                          |
 
-默认关闭示例模板。服务优先采用 `CARTON_REGISTRY` 指向的文件，未指定时读取 `~/.carton-bot/registry.json`。注册表描述如何展示事件，执行器决定哪些工具可以被调用。
+默认关闭示例模板。完整工作台会组合团队清单、个人注册表和获授权的执行器定义。个人注册表优先采用 `CARTON_REGISTRY` 指向的文件，未指定时读取 `~/.carton-bot/registry.json`。注册表描述如何展示事件，执行器决定哪些工具可以被调用。
 
 仅在可信的单用户设备上运行，不要转发端口。对话和任务快照保存在进程内存中。诊断日志和执行器审计位于用户主目录的 `.carton-bot` 下。请勿在对话中输入密码或令牌。
 

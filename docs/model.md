@@ -12,7 +12,36 @@
 
 能力目录包含工具描述与输入结构。连接前请确认这些内容和输入的问题可交给所选服务。更多细节见[数据边界](limits.md)。
 
-## 连接模型服务
+## 选择模型适配器
+
+桌面和 Node 使用同一个 `startWorkspace`。显式传入的 `model` 优先。省略后先检查个人 `workspace.json` 的 `model: "off"`，再读取 `team/index.ts` 中的 `team.model`，最后才解析 HTTP 环境变量。显式参数或插件设置为 `null` 都会停在本机指令模式。`undefined` 表示继续查找。选定的适配器调用失败时不会把问题转给其他服务。
+
+自定义适配器遵循 `workspace/planner.ts` 的 `Model` 接口。参数包含当前问题、过滤后的历史、授权目录、重试标记和取消信号。适配器只能建议下表中的一种意图。程序在本机验证结果，工具审批保留在原会话。插件可使用 getter 延迟读取专用配置。未完成配置且只允许一种模型时应返回 `null`。
+
+### 使用命令行模型
+
+在自行维护的源码分支中，使用 `workspace/command-model.ts` 的 `createCommandModel`。下面的 `--prompt-file` 是虚构程序的参数，需按所用程序的实际协议调整。三个路径均应来自受信任的本机配置。
+
+```ts
+import { createCommandModel } from '../workspace/command-model'
+
+function planner(command: string, cwd: string, profile: string) {
+  return createCommandModel({
+    command,
+    cwd,
+    profile,
+    args: (file) => ['--prompt-file', file],
+    timeoutMs: 60_000
+  })
+}
+```
+
+- 将返回值赋给 `team.model`。使用绝对路径和固定参数，Windows 使用原生可执行文件。问题和历史通过独立临时文件传入，不拼接到命令行，不启用 shell。每次执行结束后清理临时目录。
+- 只继承少量系统、路径和语言变量。默认使用临时主目录，需要持久登录时显式指定专用 `profile`。请单独检查程序自身的登录、缓存、会话留存和数据去向。
+- 工作目录和环境变量不能隔离程序权限。只启用已核实无法自行执行任务的规划程序，检查文件、命令、网络工具、扩展、钩子和常驻服务。无法确认时保持关闭。
+- 标准输出只允许一个 UTF-8 JSON 对象，最多 64 KiB。附带日志或围栏会被拒绝。非零退出按模型不可用处理，标准错误不会写入监控。超时或退出工作台时会取消请求并尝试回收进程树。独立启动的后台服务需由程序自身管理。
+
+## 连接 HTTP 模型服务
 
 内置适配器使用非流式 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) 格式。将下面的示例地址和模型标识替换为服务实际支持的值。在启动工作台的同一终端设置变量。程序读取进程环境，不自动加载 `.env` 文件。
 
@@ -34,7 +63,7 @@ node build/workspace/start.js
 
 - 接口需要 Bearer 认证时，通过凭据管理工具向进程注入 `CARTON_AI_KEY`。不要把值写进源码、命令历史、模型地址或截图。
 - 使用完整端点地址。仅允许 HTTPS 和本机 HTTP，拒绝重定向以及带用户名、密码、查询参数或片段的地址。
-- 恢复本机模式时，清除以上三个变量再重启。也可以在自定义宿主中传入 `startWorkspace({ model: null })`。
+- 没有插件模型时，清除以上三个变量再重启即可恢复本机模式。也可以在自定义宿主中传入 `startWorkspace({ model: null })`。
 - 如需使用 Responses API 或其他响应格式，请向 `startWorkspace({ model })` 注入符合 `workspace/planner.ts` 中 `Model` 类型的适配器。适配器接受取消信号，返回下表中的对象。仅更换端点不能转换协议。
 
 ## 输出约定
@@ -50,7 +79,7 @@ node build/workspace/start.js
 
 宿主校验对象结构、能力类型、名称和参数。通过校验后，由执行器按权限和确认策略处理。需要确认的操作必须由用户在原会话的确认卡上决定。模型在文本中声称成功并不代表操作已经完成，请核对执行轨迹。
 
-每次请求限时 20 秒，内置适配器最多读取 64 KiB 响应正文。超时或输出无效时最多再尝试一次。连续格式错误会得到 `AI_INVALID_OUTPUT`，连续超时会得到 `AI_TIMEOUT`。服务不可用时可先使用本机指令排查。
+每次请求默认限时 20 秒，插件可通过 `timeoutMs` 指定单次时限。内置适配器最多读取 64 KiB 响应正文。超时或输出无效时最多再尝试一次。连续格式错误会得到 `AI_INVALID_OUTPUT`，连续超时会得到 `AI_TIMEOUT`。服务不可用时可先使用本机指令排查。
 
 ## 更换模型或提示词之前
 
@@ -66,4 +95,4 @@ node build/workspace/start.js
 | 测试适配器连续返回目录外的工具        | 校验失败，实际工具调用次数为零                                 |
 | 模拟需要确认的操作，随后拒绝          | 只有确认卡能提交决定，写入次数为零                             |
 
-构建后运行 `node --test build/tests/planner.test.js build/tests/assistant.test.js` 验证路由、历史过滤和确认边界。自动化测试使用替身，真实模型的选择质量要对候选服务另行评估。
+构建后运行 `node --test build/tests/command-model.test.js build/tests/planner.test.js build/tests/assistant.test.js` 验证路由、历史过滤和确认边界。自动化测试使用替身，真实模型的选择质量要对候选服务另行评估。

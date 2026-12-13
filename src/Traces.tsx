@@ -16,7 +16,7 @@ import { last, type Task } from './core/runtime'
 import { repo, revision } from './core/scenarios'
 import { signal } from './core/traffic'
 import { hasAssistant, monitoring } from './monitor'
-import { Badge, time } from './panels'
+import { Badge, time, waitLabel } from './panels'
 
 function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paused: boolean }) {
   const event = last(task)
@@ -56,7 +56,11 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
                   <time>{time(item.timestamp)}</time>
                 </div>
                 <small>{role ? roles[role].title + '  /  ' + names.get(item.nodeId) : '本地调度'}</small>
-                {(monitoring || item.status !== 'waiting') && <p>{item.summary}</p>}
+                {(monitoring || item.status !== 'waiting') && (
+                  <p title={item.summary}>
+                    {item.status === 'waiting' && item.wait ? waitLabel(item.wait) : item.summary}
+                  </p>
+                )}
               </div>
             </div>
           )

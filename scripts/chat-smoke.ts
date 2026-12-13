@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Browser } from 'playwright-core'
 import { z } from 'zod'
-import { defineTool } from '../executor'
+import { defineFlow, defineTool } from '../executor'
 import { root } from '../local/server'
 import { startWorkspace, type WorkspaceOptions } from '../workspace/start'
 
@@ -140,8 +140,12 @@ async function main() {
     }
   })
   const controlled = await serve({
-    plugin: { tools: [write], levels: ['read', 'write'] },
-    model: async () => ({ type: 'tool', name: 'mark', args: { item: 'api' } })
+    model: undefined,
+    plugin: {
+      tools: [write],
+      levels: ['read', 'write'],
+      model: async () => ({ type: 'tool', name: 'mark', args: { item: 'api' } })
+    }
   })
   try {
     await page.goto(controlled.launchUrl)
@@ -172,7 +176,59 @@ async function main() {
   } finally {
     await controlled.close()
   }
-  console.log('对话、日志关联、工具目录、移动布局、模型调用与人工确认通过')
+  let ready = false
+  let checks = 0
+  const poll = defineTool({
+    name: 'check_ready',
+    title: '检查准备进度',
+    description: '读取模拟状态',
+    input: z.strictObject({}),
+    level: 'read',
+    carton: { tool: 'progress', label: '测试进度', role: 'quality', action: 'check', stage: 1 },
+    handler: () => {
+      checks++
+      return ready ? '准备完毕' : '等待中'
+    }
+  })
+  const flow = defineFlow({
+    name: 'wait_for_ready',
+    title: '等待就绪',
+    description: '等待模拟状态变化',
+    input: z.strictObject({}),
+    steps: [
+      {
+        id: 'poll',
+        tool: poll.name,
+        args: () => ({}),
+        wait: { everyMs: 50, timeoutMs: 30000, until: (result) => result === '准备完毕' }
+      }
+    ]
+  })
+  const waiting = await serve({ plugin: { tools: [poll], flows: [flow] } })
+  try {
+    await page.goto(waiting.launchUrl)
+    await input.fill('/wait_for_ready')
+    await input.press('Enter')
+    const progress = page.locator('.chat-steps').getByText(/已检查 [0-9]+ 次/)
+    await progress.waitFor()
+    assert.equal(await progress.count(), 1)
+    ready = true
+    await page.locator('.reply').getByText('准备完毕', { exact: true }).waitFor()
+    await page
+      .locator('.chat-steps')
+      .getByText('已检查 ' + checks + ' 次 ·')
+      .waitFor()
+    await page.locator('.locate').click()
+    await page
+      .locator('.detail .trace-steps')
+      .getByText('已检查 ' + checks + ' 次 ·')
+      .waitFor()
+    assert.equal(await page.locator('.detail .trace').count(), 5)
+    assert.deepEqual(errors, [])
+  } finally {
+    await waiting.close()
+  }
+  console.log('对话、日志关联、工具目录、移动布局、插件模型、人工确认与轮询进度通过')
   await browser.close()
 }
 main().catch((error) => {

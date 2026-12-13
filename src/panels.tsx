@@ -4,11 +4,25 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Play, X, ArrowRight, Layers, Search } from 'lucide-react'
 import { connectors, stages } from './core/catalog'
 import { scenarios, type Launch } from './core/scenarios'
-import { labels, last, taskLabel, type Task, type Status } from './core/runtime'
+import { labels, last, taskLabel, type Task, type Status, type Trace } from './core/runtime'
 import { Icon, stageIcons } from './icons'
 
 export const time = (timestamp: number) => new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
 export const source = (task: Task) => task.events[0].nodeId
+
+export function waitLabel({ polls, elapsedMs }: NonNullable<Trace['wait']>) {
+  const seconds = Math.floor(elapsedMs / 1000)
+  const minutes = Math.floor(seconds / 60)
+  const duration =
+    minutes >= 60
+      ? Math.floor(minutes / 60) + ' 小时 ' + (minutes % 60) + ' 分钟'
+      : minutes
+        ? minutes + ' 分钟'
+        : seconds
+          ? seconds + ' 秒'
+          : '不足 1 秒'
+  return '已检查 ' + polls + ' 次 · 等待' + (seconds ? ' ' : '') + duration
+}
 
 export function Badge({ status, task }: { status: Status; task?: Task }) {
   return (

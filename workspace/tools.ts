@@ -15,7 +15,7 @@ export function workspaceTools(getMonitor: () => Monitor) {
     handler() {
       const { sources: all, startedAt } = getMonitor().diagnostics()
       const sources = all.filter((s) => !['chat_entry', 'executor'].includes(s.id))
-      if (!sources.length) return '还没有外部来源。可在个人注册表中声明来源，然后重启服务。'
+      if (!sources.length) return '还没有外部来源。可在团队或个人注册表中声明来源，然后重启服务。'
       return sources
         .map((source) => {
           const state = healthStatus(source, startedAt)

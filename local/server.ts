@@ -10,6 +10,7 @@ export { root }
 
 export interface Extension {
   registry: unknown
+  teamRegistry?: unknown
   attach?(monitor: Monitor): void
   handle(path: string, input: unknown, monitor: Monitor): Promise<unknown>
   close?(): void | Promise<void>
@@ -48,7 +49,11 @@ export async function start({
   extension,
   ...options
 }: RegistryOptions & { port?: number; extension?: Extension } = {}) {
-  const { registry, template, registryOrigin } = loadRegistry({ home, ...options }, extension?.registry)
+  const { registry, template, registryOrigin } = loadRegistry(
+    { home, ...options },
+    extension?.registry,
+    extension?.teamRegistry
+  )
   const html = readFileSync(join(root, 'dist', 'index.html'), 'utf8')
   const assistant = extension ? '<meta name="carton-assistant" content="1">' : ''
   const live = html.replace('<head>', '<head><meta name="carton-monitor" content="1">' + assistant)

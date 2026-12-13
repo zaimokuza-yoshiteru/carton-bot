@@ -9,5 +9,15 @@
     "skipLibCheck": true,
     "esModuleInterop": true
   },
-  "include": ["desktop", "src/core", "tests", "executor", "workspace", "local", "scripts", "integrations"]
+  "include": [
+    "desktop",
+    "src/core",
+    "tests",
+    "executor",
+    "workspace",
+    "team",
+    "local",
+    "scripts",
+    "integrations"
+  ]
 }

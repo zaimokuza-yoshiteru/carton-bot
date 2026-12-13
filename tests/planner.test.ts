@@ -1,7 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { configuredModel, plan } from '../workspace/planner'
+import { configuredModel, plan, selectModel } from '../workspace/planner'
 import { healthStatus } from '../src/core/health'
+
+test('显式模型优先于插件，null 停用，只有两者都省略时才解析环境变量', () => {
+  const explicit = async () => ({ type: 'answer', text: 'A' })
+  const plugin = async () => ({ type: 'answer', text: 'B' })
+  const incomplete = { CARTON_AI_KEY: 'unavailable' }
+  assert.equal(selectModel(explicit, plugin, incomplete), explicit)
+  assert.equal(selectModel(explicit, null, incomplete), explicit)
+  assert.equal(selectModel(null, plugin, incomplete), undefined)
+  assert.equal(selectModel(undefined, plugin, incomplete), plugin)
+  assert.equal(selectModel(undefined, null, incomplete), undefined)
+  assert.throws(() => selectModel(undefined, undefined, incomplete), /CARTON_AI_URL/)
+  assert.equal(selectModel(undefined, undefined, {}), undefined)
+  assert.equal(
+    typeof selectModel(undefined, undefined, {
+      CARTON_AI_URL: 'https://model.invalid',
+      CARTON_AI_MODEL: 'sample'
+    }),
+    'function'
+  )
+})
 
 test('模型接口必须显式配置，远端需 HTTPS，且不接受内嵌密钥或查询参数', () => {
   assert.equal(configuredModel({}), undefined)

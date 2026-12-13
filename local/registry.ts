@@ -40,14 +40,27 @@ const short = (text: unknown): text is string =>
 const isRecord = (data: unknown): data is Record<string, unknown> =>
   !!data && typeof data === 'object' && !Array.isArray(data)
 
-// Parse each layer into one set of indices. Never update an existing entry in place.
+export function isWorkspaceToolId(id: string) {
+  return id === 'carton_chat' || id === 'carton_health' || id === 'carton_logs'
+}
+
+type RegistryLayer = {
+  origin: 'standalone' | 'template' | 'team' | 'CARTON_REGISTRY' | '~/.carton-bot/registry.json' | 'extension'
+  data: unknown
+}
+
+// Unlabelled registries stay isolated. Only the loader knows which layers can share a node.
 export function parseRegistry(data: unknown, ...layers: unknown[]): Registry {
+  return parseLayers([data, ...layers].map((data) => ({ origin: 'standalone', data })))
+}
+
+function parseLayers(layers: RegistryLayer[]): Registry {
   const sources = new Map<string, Source>()
   const operations = new Map<string, Operation>()
-  const ids = new Set<string>()
+  const isolated = new Set<string>()
   const toolNames = new Set<string>()
-  const tools: Tool[] = []
-  for (const layer of [data, ...layers]) {
+  const tools = new Map<string, Tool>()
+  for (const { origin, data: layer } of layers) {
     if (!isRecord(layer) || layer.v !== 1 || !Array.isArray(layer.sources) || !Array.isArray(layer.tools)) {
       throw Error('需要 v1 注册表、sources 和 tools')
     }
@@ -66,11 +79,17 @@ export function parseRegistry(data: unknown, ...layers: unknown[]): Registry {
         throw Error('来源轮询间隔无效 ' + id)
       sources.set(id, { id, name, intervalSeconds })
     }
+    const declared = new Set<string>()
     for (const tool of layer.tools) {
       if (!isRecord(tool) || !validId(tool.id) || /^(bot$|stage[0-6]$|local_)/.test(tool.id))
         throw Error('工具 ID 无效或已保留')
       const { id, name, role, group } = tool
-      if (ids.has(id)) throw Error('工具 ID 重复 ' + id + '，请使用独立 ID 或关闭示例模板')
+      if (origin !== 'extension' && origin !== 'standalone' && isWorkspaceToolId(id))
+        throw Error('工作台工具 ID 已保留 ' + id)
+      if (declared.has(id) || isolated.has(id))
+        throw Error('工具 ID 重复 ' + id + '，请使用独立 ID 或关闭示例模板')
+      declared.add(id)
+      if (origin === 'standalone' || origin === 'template') isolated.add(id)
       if (
         !short(name) ||
         !short(role) ||
@@ -80,11 +99,17 @@ export function parseRegistry(data: unknown, ...layers: unknown[]): Registry {
         (group !== undefined && (!short(group) || !group.split('/').every(short)))
       )
         throw Error('工具声明无效 ' + id)
-      const key = role + '/' + name.trim().toLowerCase()
-      if (toolNames.has(key)) throw Error('组内工具名称重复 ' + id)
-      toolNames.add(key)
-      ids.add(id)
-      const actions: Tool['actions'] = []
+      let target = tools.get(id)
+      if (target) {
+        if (target.name !== name || target.role !== role || target.group !== group)
+          throw Error('工具 ID 重复 ' + id + '，各层的名称、岗位和分组须一致')
+      } else {
+        const key = role + '/' + name.trim().toLowerCase()
+        if (toolNames.has(key)) throw Error('组内工具名称重复 ' + id)
+        toolNames.add(key)
+        target = { id, name, role, group, actions: [] }
+        tools.set(id, target)
+      }
       for (const action of tool.actions) {
         if (!Array.isArray(action) || action.length !== 3) throw Error('操作必须使用 [id, name, stage] ' + id)
         const [actionId, title, stage] = action
@@ -93,12 +118,11 @@ export function parseRegistry(data: unknown, ...layers: unknown[]): Registry {
         const op = id + '.' + actionId
         if (operations.has(op)) throw Error('操作 ID 重复 ' + op)
         operations.set(op, { nodeId: id, name: title, stage, tool: name })
-        actions.push([actionId, title, stage])
+        target.actions.push([actionId, title, stage])
       }
-      tools.push({ id, name, role, group, actions })
     }
   }
-  return { sources, operations, tools }
+  return { sources, operations, tools: [...tools.values()] }
 }
 
 export type RegistryOptions = { home?: string; config?: string; template?: boolean }
@@ -119,23 +143,20 @@ export function loadRegistry(
     config = process.env.CARTON_REGISTRY,
     template = templateEnabled(process.env.CARTON_TEMPLATE)
   }: RegistryOptions = {},
-  extension?: unknown
+  extension?: unknown,
+  teamRegistry?: unknown
 ) {
-  const layers: unknown[] = []
-  const origins: string[] = []
-  if (template) {
-    layers.push(read(sample))
-    origins.push('template')
-  }
+  const layers: RegistryLayer[] = []
+  if (template) layers.push({ origin: 'template', data: read(sample) })
+  if (teamRegistry !== undefined) layers.push({ origin: 'team', data: teamRegistry })
   const personal = join(home, 'registry.json')
   if (config !== undefined || existsSync(personal)) {
-    layers.push(read(config ?? personal))
-    origins.push(config !== undefined ? 'CARTON_REGISTRY' : '~/.carton-bot/registry.json')
+    layers.push({
+      origin: config !== undefined ? 'CARTON_REGISTRY' : '~/.carton-bot/registry.json',
+      data: read(config ?? personal)
+    })
   }
-  if (extension !== undefined) {
-    layers.push(extension)
-    origins.push('extension')
-  }
-  const registry = parseRegistry({ v: 1, sources: [], tools: [] }, ...layers)
-  return { registry, template, registryOrigin: origins.join(' + ') || 'empty' }
+  if (extension !== undefined) layers.push({ origin: 'extension', data: extension })
+  const registryOrigin = layers.map(({ origin }) => origin).join(' + ') || 'empty'
+  return { registry: parseLayers(layers), template, registryOrigin }
 }

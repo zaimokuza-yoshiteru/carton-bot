@@ -23,6 +23,7 @@ export type Trace = {
   type: string
   title: string
   summary: string
+  wait?: { polls: number; elapsedMs: number }
 }
 export type Task = ReturnType<typeof plan> & {
   id: string

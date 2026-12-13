@@ -236,6 +236,91 @@ test('独立注册层拒绝重复来源、工具 ID 和组内重名，拒绝为�
   assert.throws(() => parseRegistry(registry, null), /v1/)
 })
 
+const forge = { id: 'forge', name: 'Forge', role: 'engineering', group: 'Demo' }
+const layer = (action: string) => ({
+  v: 1,
+  sources: [{ id: action, name: action }],
+  tools: [{ ...forge, actions: [[action, action, 1]] }]
+})
+
+test('团队、个人和执行器按顺序向同一展示节点添加操作，保留来源且不改写输入', () => {
+  const home = dir()
+  const team = layer('approve')
+  const personal = layer('review')
+  const extension = layer('get')
+  const path = join(home, 'registry.json')
+  writeFileSync(path, JSON.stringify(personal))
+  const loaded = loadRegistry({ home, template: false }, extension, team)
+  assert.equal(loaded.registryOrigin, 'team + ~/.carton-bot/registry.json + extension')
+  assert.deepEqual(loaded.registry.tools, [
+    {
+      ...forge,
+      actions: [
+        ['approve', 'approve', 1],
+        ['review', 'review', 1],
+        ['get', 'get', 1]
+      ]
+    }
+  ])
+  const monitor = new Monitor(loaded.registry, new Journal(home))
+  for (const [index, source] of ['approve', 'review', 'get'].entries()) {
+    monitor.accept({ ...row(source, 'trace', index + 1), source, op: 'forge.' + source })
+  }
+  assert.deepEqual(
+    monitor.tasks.get('trace')?.events.map((e) => e.nodeId),
+    ['forge', 'forge', 'forge']
+  )
+  assert.deepEqual(team, layer('approve'))
+  assert.deepEqual(extension, layer('get'))
+  assert.equal(readFileSync(path, 'utf8'), JSON.stringify(personal))
+
+  const config = join(home, 'other.json')
+  writeFileSync(config, JSON.stringify(layer('check')))
+  const custom = loadRegistry({ home, template: true, config }, extension, team)
+  assert.equal(custom.registryOrigin, 'template + team + CARTON_REGISTRY + extension')
+  assert(custom.registry.operations.has('forge.check'))
+  assert(!custom.registry.operations.has('forge.review'))
+  assert(custom.registry.operations.has('forge.approve'))
+  assert(custom.registry.operations.has('forge.get'))
+})
+
+test('跨层合并拒绝元数据冲突、重复操作、来源、同层重名和示例节点扩展', () => {
+  const options = { home: dir(), template: false }
+  const team = layer('approve')
+  const extension = layer('get')
+  const [tool] = extension.tools
+  for (const change of [{ name: 'Other' }, { role: 'data' }, { group: 'Other' }, { group: undefined }]) {
+    const conflict = { ...extension, tools: [{ ...tool, ...change }] }
+    assert.throws(() => loadRegistry(options, conflict, team), /工具 ID 重复 forge/)
+  }
+  assert.throws(
+    () => loadRegistry(options, { ...extension, tools: team.tools }, team),
+    /操作 ID 重复 forge\.approve/
+  )
+  assert.throws(() => loadRegistry(options, { ...extension, sources: team.sources }, team), /来源 ID 重复/)
+  assert.throws(
+    () => loadRegistry(options, { ...extension, tools: [{ ...tool, id: 'other' }] }, team),
+    /组内工具名称重复/
+  )
+  const repeated = { ...extension, tools: [tool, { ...tool, actions: [['list', 'list', 1]] }] }
+  assert.throws(() => loadRegistry(options, repeated, team), /工具 ID 重复 forge/)
+  assert.throws(() => loadRegistry(options, undefined, repeated), /工具 ID 重复 forge/)
+  const extra = { ...team, tools: [{ ...registry.tools[0], actions: [['extra', 'extra', 1]] }] }
+  assert.throws(() => loadRegistry({ ...options, template: true }, extension, extra), /工具 ID 重复/)
+})
+
+test('团队和个人文件不能声明工作台内置工具', () => {
+  const home = dir()
+  const options = { home: dir(), template: false }
+  for (const id of ['carton_health', 'carton_logs', 'carton_chat']) {
+    const input = { ...layer('get'), tools: [{ ...forge, id, actions: [['get', 'get', 1]] }] }
+    assert(loadRegistry(options, input).registry.operations.has(id + '.get'))
+    assert.throws(() => loadRegistry(options, undefined, input), /保留/)
+    writeFileSync(join(home, 'registry.json'), JSON.stringify(input))
+    assert.throws(() => loadRegistry({ home, template: false }), /保留/)
+  }
+})
+
 test('任务标题随主要操作更新，归档、回读不会覆盖执行名称', () => {
   const monitor = instance()
   monitor.accept(row('one'))

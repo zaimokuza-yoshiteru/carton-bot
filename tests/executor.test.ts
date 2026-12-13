@@ -296,6 +296,10 @@ test('流程只轮询读操作，等待有心跳、校验和截止时间', async
   const action = { ...request, name: 'polling', type: 'flow' } as const
   assert.equal((await app.invoke(action)).text, 'ready\nready')
   assert.equal(checks, 3)
+  assert.deepEqual(
+    events.map((event) => event.code),
+    ['TOOL_STARTED', 'WAIT_CONDITION', 'TOOL_STARTED', 'STEP_COMPLETED', 'TOOL_STARTED', 'TOOL_COMPLETED']
+  )
   assert(events.some((e) => e.code === 'WAIT_CONDITION' && e.status === 'waiting'))
   assert(events.slice(0, -1).every((e) => ['running', 'waiting'].includes(e.status)))
   assert.equal((await app.invoke({ ...action, name: 'timeout' })).code, 'WAIT_TIMEOUT')
@@ -399,7 +403,7 @@ test('等待阶段关闭宿主并恢复，持久化序号继续递增且沿用�
       }
     ]
   })
-  const opts = { database, tools: [read], flows: [flow] }
+  const opts = { database, tools: [read], flows: [flow], onWait: () => {} }
   const app = create(t, {
     ...opts,
     report: (e) => {
@@ -457,7 +461,13 @@ test('等待已完成后停在审批，重启只复核一次当前条件，不�
       { id: 'assign', tool: 'assign', args: (_, results) => ({ item: results.check }) }
     ]
   })
-  const opts: ExecutorOptions = { database, tools: [poll, write], levels: ['read', 'write'], flows: [flow] }
+  const opts: ExecutorOptions = {
+    database,
+    tools: [poll, write],
+    levels: ['read', 'write'],
+    flows: [flow],
+    onWait: () => {}
+  }
   const task = { ...request, type: 'flow', name: flow.name } as const
   const app = create(t, opts)
   const first = await app.invoke(task, actor)

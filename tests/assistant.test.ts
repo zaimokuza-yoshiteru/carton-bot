@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -10,12 +10,17 @@ import { z } from 'zod'
 import { defineTool } from '../executor'
 import type { Conversation } from '../workspace/contracts'
 import type { Model } from '../workspace/planner'
-import { startWorkspace, type WorkspaceOptions } from '../workspace/start'
+import { checkWorkspace, startWorkspace, type WorkspaceOptions } from '../workspace/start'
 
-async function fixture(t: TestContext, options: Pick<WorkspaceOptions, 'plugin' | 'model'> = {}) {
+async function fixture(
+  t: TestContext,
+  options: Pick<WorkspaceOptions, 'plugin' | 'model'> = {},
+  preferences?: object
+) {
   const home = mkdtempSync(join(tmpdir(), 'carton-assistant-'))
   const config = join(home, 'registry.json')
   writeFileSync(config, JSON.stringify({ v: 1, sources: [{ id: 'inbox', name: '本机收件箱' }], tools: [] }))
+  if (preferences) writeFileSync(join(home, 'workspace.json'), JSON.stringify(preferences))
   const app = await startWorkspace({ home, config, template: false, port: 0, model: null, ...options })
   t.after(async () => {
     await app.close()
@@ -101,6 +106,147 @@ const plugin = {
   input: z.strictObject({ item: z.string().min(1) }),
   carton: { tool: 'notes', label: '测试记录', role: 'library', action: 'archive', stage: 4 }
 } as const
+
+test('组合预检不启动服务或写文件，启动时展示定义不会给模型授予操作权限', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'carton-first-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const tool = defineTool({
+    ...plugin,
+    name: 'inspect',
+    level: 'read',
+    carton: { ...plugin.carton, action: 'inspect' },
+    handler: () => 'empty'
+  })
+  const meta = { id: 'notes', name: '测试记录', role: 'library' }
+  const options: WorkspaceOptions = {
+    home,
+    port: 0,
+    template: false,
+    model: null,
+    plugin: {
+      tools: [tool],
+      registry: {
+        v: 1,
+        sources: [{ id: 'reader', name: 'Reader' }],
+        tools: [{ ...meta, actions: [['observe', '观察', 1]] }]
+      }
+    }
+  }
+  const config = join(home, 'registry.json')
+  assert.equal(checkWorkspace(options).registry.operations.has('notes.observe'), true)
+  assert.deepEqual(readdirSync(home), [])
+  const put = (action: string) =>
+    writeFileSync(
+      config,
+      JSON.stringify({ v: 1, sources: [], tools: [{ ...meta, actions: [[action, '操作', 1]] }] })
+    )
+  put('inspect')
+  assert.throws(() => checkWorkspace({ ...options, config }), /操作 ID 重复/)
+  await assert.rejects(startWorkspace({ ...options, config }), /操作 ID 重复/)
+  put('extra')
+  const loaded = checkWorkspace({ ...options, config })
+  const server = await startWorkspace({ ...options, config })
+  try {
+    assert.deepEqual(server.monitor.registry, loaded.registry)
+    const nodes = loaded.registry.tools.filter((t) => t.id === 'notes')
+    assert.equal(nodes.length, 1)
+    assert.deepEqual(
+      nodes[0].actions.map((a) => a[0]),
+      ['observe', 'extra', 'inspect']
+    )
+    for (const op of ['notes.observe', 'notes.inspect'])
+      server.monitor.accept({
+        v: 1,
+        kind: 'step',
+        source: 'reader',
+        op,
+        seq: 1,
+        status: 'completed',
+        code: 'TEST',
+        traceId: randomUUID(),
+        eventId: randomUUID()
+      })
+    assert.equal(server.monitor.tasks.size, 2)
+  } finally {
+    await server.close()
+  }
+  const { client } = await fixture(t, { plugin: options.plugin })
+  const state = await client().state()
+  assert.deepEqual(
+    state.capabilities.filter((c) => ['inspect', 'observe', 'extra'].includes(c.name)).map((c) => c.name),
+    ['inspect']
+  )
+  const reserved = defineTool({ ...tool, carton: { ...tool.carton, tool: 'carton_chat' } })
+  assert.throws(() => checkWorkspace({ ...options, plugin: { tools: [reserved] } }), /保留/)
+})
+
+test('插件模型可规划，直达不委托，显式停用时连插件模型也不初始化', async (t) => {
+  let calls = 0
+  const adapter: Model = async () => {
+    calls++
+    return { type: 'flow', name: 'workspace_check', args: {} }
+  }
+  const { client, audit } = await fixture(t, { plugin: { model: adapter }, model: undefined })
+  const session = client()
+  assert.equal((await session.state()).model, true)
+  assert.equal((await session.ask('排查一下')).turns.at(-1)?.action, 'workspace_check')
+  assert(audit().every((r) => r.actor === 'ai'))
+  await session.ask('/source_status')
+  await session.ask('检查接入状态')
+  assert.equal(calls, 1)
+  const disabled = await fixture(t, {
+    plugin: {
+      get model(): Model {
+        throw Error('unexpected model initialization')
+      }
+    },
+    model: null
+  })
+  assert.equal((await disabled.client().state()).model, false)
+})
+
+test('个人设置可禁用模型、缩小授权及启用演练，不能提权或从 JSON 加载代码', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'carton-settings-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const settings = join(home, 'workspace.json')
+  const put = (prefs: object) => writeFileSync(settings, '\uFEFF' + JSON.stringify({ v: 1, ...prefs }))
+  const writer = defineTool({ ...plugin, level: 'write', confirm: () => ['确认'], handler: () => 'done' })
+  const options: WorkspaceOptions = {
+    home,
+    port: 0,
+    template: false,
+    config: join(home, 'registry.json'),
+    plugin: { tools: [writer], model: async () => ({ type: 'answer', text: 'ok' }) }
+  }
+  writeFileSync(options.config!, JSON.stringify({ v: 1, tools: [], sources: [] }))
+  put({ levels: ['read', 'write'] })
+  assert(!checkWorkspace(options).registry.operations.has('notes.archive'))
+  const restricted = { plugin: { ...options.plugin, levels: ['read', 'write'] as const }, model: undefined }
+  const { app, client } = await fixture(t, restricted, { v: 1, model: 'off', levels: ['read'] })
+  assert(!app.monitor.registry.operations.has('notes.archive'))
+  const state = await client().state()
+  assert.equal(state.model, false)
+  assert(!state.capabilities.some((c) => c.name === writer.name))
+  const rehearsal = await fixture(t, restricted, { v: 1, dryRun: true })
+  assert.equal(
+    (await rehearsal.client().ask('/archive_item {"item":"demo"}')).turns.at(-1)?.code,
+    'SHADOW_ONLY'
+  )
+  const enforced = await fixture(
+    t,
+    { plugin: { ...restricted.plugin, dryRun: true } },
+    { v: 1, dryRun: false }
+  )
+  assert.equal((await enforced.client().ask('/source_status')).turns.at(-1)?.code, 'SHADOW_ONLY')
+  const noTools = await fixture(t, {}, { v: 1, levels: [] })
+  const offline = (await noTools.client().ask('检查最近失败情况')).turns.at(-1)
+  assert.equal(offline?.code, 'AI_CLARIFY')
+  assert.deepEqual(offline?.options, [])
+  put({ command: 'not-allowed' })
+  assert.throws(() => checkWorkspace(options), /workspace\.json/)
+  put({ levels: ['admin'] })
+  await assert.rejects(startWorkspace(options), /workspace\.json/)
+})
 
 test('离线巡检将对话与两个只读步骤串到同一轨迹，监控和审计不保存对话正文', async (t) => {
   const { app, client, trace, audit, checkPrivacy } = await fixture(t)
@@ -364,12 +510,21 @@ test('关闭工作台会中断延迟返回的模型请求和工具调用', async
     handler: (_, ctx) => wait('tool', ctx.signal)
   })
   const { app, client } = await fixture(t, {
-    model: (_, signal) => wait('model', signal),
-    plugin: { tools: [tool] }
+    model: undefined,
+    plugin: {
+      tools: [tool],
+      model: Object.assign((_: unknown, signal: AbortSignal) => wait('model', signal), {
+        async drain() {
+          assert(interrupted.includes('model'))
+          await sleep(10)
+          interrupted.push('drained')
+        }
+      })
+    }
   })
   const replies = await Promise.all([client().ask('等待模型'), client().ask('/slow_read {"item":"sample"}')])
   assert(replies.every((reply) => reply.busy))
   assert.deepEqual(interrupted, [])
   await Promise.all([app.close(), app.close()])
-  assert.deepEqual(interrupted.sort(), ['model', 'tool'])
+  assert.deepEqual(interrupted.sort(), ['drained', 'model', 'tool'])
 })

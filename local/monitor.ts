@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { Status, Task } from '../src/core/runtime'
+import type { WaitProgress } from '../executor'
+import type { Status, Task, Trace } from '../src/core/runtime'
 import type { Journal, JournalRow, LogLevel } from './journal'
 import type { Operation, Registry, Source } from './registry'
 
@@ -95,6 +96,7 @@ export class Monitor {
   version = 0
   number = 0
   tasks = new Map<string, MonitoredTask>()
+  private readonly waitActivity = new WeakMap<Trace, number>()
   seen = new Set<string>()
   keyWindow: string[] = []
   keyIndex = 0
@@ -240,6 +242,20 @@ export class Monitor {
     }
   }
 
+  // Trusted in-process activity only. Never append a step or change its original timestamp.
+  waitProgress({ traceId, eventId, polls, elapsedMs }: WaitProgress, now = Date.now()) {
+    const task = this.tasks.get(traceId)
+    if (!task) return
+    const event = last(task)
+    if (event.eventId !== 'executor:' + eventId || !isOpen(event.status)) return
+    if (event.wait && (polls < event.wait.polls || elapsedMs < event.wait.elapsedMs)) return
+    this.waitActivity.set(event, now)
+    if (event.status !== 'waiting') return
+    if (event.wait?.polls === polls && event.wait.elapsedMs === elapsedMs) return
+    event.wait = { polls, elapsedMs }
+    task.revision = ++this.version
+  }
+
   maintain(now = Date.now()) {
     if (now - this.lastSummary < 60000) return
     this.lastSummary = now
@@ -254,7 +270,7 @@ export class Monitor {
     }
     for (const task of this.tasks.values()) {
       const event = last(task)
-      if (isOpen(event.status) && now - event.timestamp > maxAge) {
+      if (isOpen(event.status) && now - (this.waitActivity.get(event) ?? event.timestamp) > maxAge) {
         event.status = 'blocked'
         event.summary = 'TRACE_EXPIRED · 30 分钟未更新'
         event.title = '轨迹超时'

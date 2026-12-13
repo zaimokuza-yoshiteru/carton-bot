@@ -28,9 +28,11 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Type-check, build and test
         run: npm test
+      - name: Check workspace composition
+        run: node build/local/check.js --workspace
       - name: Chrome UI
         run: npm run test:ui
       - name: Install the pinned Electron runtime
         run: node node_modules/electron/install.js
-      - name: Electron simulator and icon
+      - name: Electron workspace, simulator and icon
         run: node build/scripts/desktop-smoke.js

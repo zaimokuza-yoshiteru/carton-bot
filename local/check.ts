@@ -2,13 +2,14 @@ import { loadRegistry } from './registry'
 
 try {
   // Explicit CLI files are checked in isolation, including the package integrity check.
-  const path = process.argv[2]
-  const { registry, registryOrigin } = loadRegistry(
-    path === undefined ? {} : { config: path, template: false }
-  )
+  const workspace = process.argv[2] === '--workspace'
+  const path = process.argv[workspace ? 3 : 2]
+  const { registry, registryOrigin } = workspace
+    ? (require('../workspace/start') as typeof import('../workspace/start')).checkWorkspace({ config: path })
+    : loadRegistry(path === undefined ? {} : { config: path, template: false })
   console.log(
     '注册表有效 · ' +
-      (path ?? registryOrigin) +
+      (workspace ? registryOrigin : (path ?? registryOrigin)) +
       ' · ' +
       registry.sources.size +
       ' 个来源 · ' +

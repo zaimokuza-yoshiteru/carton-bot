@@ -68,7 +68,15 @@ async function example() {
 void example()
 ```
 
-在 Carton Bot 源码中接入时，保留上例的 `plugin`，由 `workspace/start.ts` 的 `startWorkspace({ plugin })` 统一创建执行器、连接本机监控和对话。启动后输入 `/wait_ready {"service":"api"}`。独立项目则自行提供 `report(step)`，并在接收端载入 `executor.registry()` 返回的 v1 清单。切勿把自动生成的同名工具再填入个人注册表。
+在 Carton Bot 源码中接入时，保留上例的 `plugin`，由 `workspace/start.ts` 的 `startWorkspace({ plugin })` 统一创建执行器、连接本机监控和对话。启动后输入 `/wait_ready {"service":"api"}`。个人注册表可以为同一工具补充其他操作，工具 ID、名称、岗位和分组须一致，完整操作名不可重复。
+
+独立项目自行提供 `report(step)`，并在接收端载入 `executor.registry()` 返回的 v1 清单。默认每次轮询都向 `report` 交付开始和结果事件。
+
+## 等待进度
+
+工作台启用了执行器的可选回调 `onWait({ traceId, eventId, polls, elapsedMs })`。此时每个等待步骤只通过 `report` 发送首次开始、首次条件未满足和最终结果，序号可能跳跃。每次轮询照常写入 SQLite 审计。
+
+宿主用 `traceId` 和 `eventId` 定位当前事件并原位更新进度。执行器在慢查询和轮询间隔中每分钟发送一次心跳，到达截止时间、退出该步骤或关闭执行器时停止。恢复未完成的等待后，`polls` 从本次运行重新计数，`elapsedMs` 仍从首次尝试计算。回调仅用于进程内通信，v1 事件字段保持不变。
 
 ## 工具约定
 

@@ -15,13 +15,13 @@ npm test
 
 ## 按改动选择入口
 
-| 要改的行为     | 先看                                                                                                     | 重点验证                                                                     |
-| -------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 工作网络和轨迹 | [界面状态](../src/main.tsx)、[步骤回放](../src/core/playback.ts)、[多选轨迹](../src/Traces.tsx)          | 同一工具上选择两条任务、取消、进入和退出历史回放。核对展示顺序和实际事件序号 |
-| 对话和能力选择 | [规划器](../workspace/planner.ts)、[对话宿主](../workspace/assistant.ts)                                 | [模型回归表](model.md)、直接命令、未知能力和取消                             |
-| 新增工具       | [内置工具](../workspace/tools.ts)、[执行器 SDK](../executor/README.md)、[注册入口](../workspace/team.ts) | 声明参数和权限。先用虚构数据检查成功、拒绝、超时和恢复路径                   |
-| 上报与诊断     | [事件协议](events.md)、[监控实现](../local/monitor.ts)、[日志实现](../local/journal.ts)                  | 去重、容量、字段白名单和日志轮转                                             |
-| 桌面生命周期   | [桌面入口](../desktop/main.ts)、[托管说明](desktop-agents.md)                                            | 模拟模式、正常退出、异常重启和子进程清理                                     |
+| 要改的行为     | 先看                                                                                                 | 重点验证                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 工作网络和轨迹 | [界面状态](../src/main.tsx)、[步骤回放](../src/core/playback.ts)、[多选轨迹](../src/Traces.tsx)      | 同一工具上选择两条任务、取消、进入和退出历史回放。核对展示顺序和实际事件序号 |
+| 对话和能力选择 | [规划器](../workspace/planner.ts)、[对话宿主](../workspace/assistant.ts)                             | [模型回归表](model.md)、直接命令、未知能力和取消                             |
+| 新增工具       | [内置工具](../workspace/tools.ts)、[执行器 SDK](../executor/README.md)、[注册入口](../team/index.ts) | 声明参数和权限。先用虚构数据检查成功、拒绝、超时和恢复路径                   |
+| 上报与诊断     | [事件协议](events.md)、[监控实现](../local/monitor.ts)、[日志实现](../local/journal.ts)              | 去重、容量、字段白名单和日志轮转                                             |
+| 桌面生命周期   | [桌面入口](../desktop/main.ts)、[托管说明](desktop-agents.md)                                        | 模拟模式、正常退出、异常重启和子进程清理                                     |
 
 ### 一条请求经过哪些模块
 
@@ -38,12 +38,14 @@ npm test
 | `npm test`                                          | 完整构建后运行 Node 测试，覆盖协议、模拟器、模型适配器、执行器与桌面托管 |
 | `npm run test:ui`                                   | 在构建后用 Chrome 检查对话、确认、主题、多选、日志和窄窗口               |
 | `npm run test:load`                                 | 在构建后用临时目录测试轮询和批量事件，参见[容量说明](limits.md)          |
+| `npm run check:workspace`                           | 预检完整工作台的注册表、工具和设置，见[源码共享](source.md)              |
+| `node build/scripts/desktop-smoke.js`               | 安装 Electron 并构建后验证模拟器与团队模型的桌面入口                     |
 | `npm run check:tools -- integrations/registry.json` | 校验公开注册表示例                                                       |
 | `npm run format:check`                              | 检查格式，必要时用 Prettier 格式化本次改动的文件                         |
 
 ### Windows 持续集成
 
-[Windows 工作流](../.github/workflows/windows.yml) 在 GitHub 托管的 Windows 运行器上使用 Node.js 24，安装锁定依赖，构建项目并运行 Node 与 Chrome 测试。随后安装锁定版本的 Electron，打开隔离的模拟窗口，检查预加载接口、图标解码、主题和设置。测试使用临时目录和模拟输入，无需配置模型密钥。可在仓库的 Actions 页面选择对应提交查看失败步骤。
+[Windows 工作流](../.github/workflows/windows.yml) 在 GitHub 托管的 Windows 运行器上使用 Node.js 24，安装锁定依赖，构建项目并运行 Node 与 Chrome 测试。随后安装锁定版本的 Electron，分别在隔离目录打开模拟器和工作台，检查预加载接口、图标解码、主题、设置和插件模型回复。测试使用临时目录和模拟输入，无需配置模型密钥。可在仓库的 Actions 页面选择对应提交查看失败步骤。
 
 自动化测试覆盖的范围以工作流中的命令为准。涉及系统缩放、输入法、任务栏图标或屏幕阅读器的改动，还应记录实际设备上的检查结果。参考 [GitHub 托管运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 和 [Node.js 工作流](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs)。
 

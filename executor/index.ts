@@ -34,6 +34,10 @@ export type StepEvent = {
   code: string
   durationMs: number
 }
+export type WaitProgress = { traceId: string; eventId: string; polls: number; elapsedMs: number }
+type ActiveWait = { startedAt: number; deadline: number; nextBeat: number; polls: number; eventId?: string }
+const heartbeatMs = 60_000
+
 export type ExecutorOptions = {
   tools: readonly Tool[]
   flows?: readonly Flow[]
@@ -42,6 +46,8 @@ export type ExecutorOptions = {
   dryRun?: boolean
   credentials?: { get(name: string): Promise<string> }
   report?: (step: StepEvent) => void
+  /** Opt in to one visible start/wait pair per step and in-process progress updates. */
+  onWait?: (progress: WaitProgress) => void
   retentionDays?: number
   confirmationMs?: number
 }
@@ -97,6 +103,7 @@ export class Executor {
   private readonly store: Store
   private readonly options: ExecutorOptions
   private readonly pending = new Map<string, Pending>()
+  private readonly waits = new Map<string, ActiveWait>()
   private readonly controller = new AbortController()
   private readonly timer: NodeJS.Timeout
   private active = 0
@@ -111,6 +118,11 @@ export class Executor {
     let nextPrune = Date.now() + 3600_000
     this.timer = setInterval(
       () => {
+        const now = Date.now()
+        for (const [traceId, wait] of this.waits) {
+          if (now >= wait.deadline) this.waits.delete(traceId)
+          else if (now >= wait.nextBeat) this.progress(traceId, wait)
+        }
         try {
           this.expire()
           if (Date.now() >= nextPrune) {
@@ -226,6 +238,20 @@ export class Executor {
       }
     }
   }
+  private progress(traceId: string, wait: ActiveWait) {
+    const now = Date.now()
+    if (!wait.eventId || this.controller.signal.aborted || now >= wait.deadline) return
+    wait.nextBeat = now + heartbeatMs
+    const update = {
+      traceId,
+      eventId: wait.eventId,
+      polls: wait.polls,
+      elapsedMs: Math.max(0, now - wait.startedAt)
+    }
+    try {
+      void Promise.resolve(this.options.onWait?.(update)).catch(() => {})
+    } catch {}
+  }
   private emit(call: Call, status: Status, code: string) {
     const { run, step, tool } = call
     const event: StepEvent = {
@@ -250,10 +276,22 @@ export class Executor {
       argsDigest: call.argsDigest,
       confirmId: call.confirmId
     })
+    // Only compact delivery. Every attempt has its own audit record and sequence number.
+    const wait = this.waits.get(run.traceId)
+    if (wait) {
+      if (code === 'TOOL_STARTED') {
+        if (++wait.polls > 1) return this.progress(run.traceId, wait)
+        wait.eventId = event.eventId
+      } else if (code === 'WAIT_CONDITION') {
+        if (wait.polls > 1) return
+        wait.eventId = event.eventId
+      } else this.progress(run.traceId, wait)
+    }
     // Delivery failures cannot turn a committed side effect into a retry.
     try {
       void Promise.resolve(this.options.report?.(event)).catch(() => {})
     } catch {}
+    if (wait && code === 'WAIT_CONDITION') this.progress(run.traceId, wait)
   }
   private finish(call: Call, status: ExecutionResult['status'], code: string, text: string): ExecutionResult {
     this.emit(call, status, code)
@@ -294,6 +332,9 @@ export class Executor {
         const recheck = step.wait && prior?.completed
         const startedAt = prior && !recheck ? prior.at : Date.now()
         const deadline = step.wait ? startedAt + step.wait.timeoutMs : Infinity
+        // A trace runs one step at a time. Even adjacent waits for the same tool start fresh.
+        if (step.wait && this.options.onWait)
+          this.waits.set(run.traceId, { startedAt, deadline, nextBeat: Date.now() + heartbeatMs, polls: 0 })
         while (true) {
           if (this.controller.signal.aborted) return stopped(run.traceId)
           if (Date.now() >= deadline) return this.finish(call, 'failed', 'WAIT_TIMEOUT', '等待条件超时。')
@@ -301,6 +342,7 @@ export class Executor {
           const outcome = await this.attempt(call, args, approval, prior, deadline)
           approval = undefined
           if (typeof outcome !== 'string') return outcome
+          if (step.wait && this.controller.signal.aborted) return stopped(run.traceId)
           if (Date.now() >= deadline) return this.finish(call, 'failed', 'WAIT_TIMEOUT', '等待条件超时。')
           let ready: boolean
           try {
@@ -330,10 +372,12 @@ export class Executor {
             return this.finish(call, 'completed', 'TOOL_COMPLETED', sanitized(summary, {}))
           }
           this.emit(call, 'running', 'STEP_COMPLETED')
+          this.waits.delete(run.traceId)
           break
         }
       }
     } finally {
+      this.waits.delete(run.traceId)
       if (--this.active === 0 && this.controller.signal.aborted) this.store.close()
     }
   }
@@ -431,6 +475,7 @@ export class Executor {
     if (this.controller.signal.aborted) return
     clearInterval(this.timer)
     this.controller.abort()
+    this.waits.clear()
     this.pending.clear()
     if (!this.active) this.store.close()
   }
