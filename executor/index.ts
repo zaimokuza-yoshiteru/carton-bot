@@ -44,6 +44,8 @@ export type ExecutorOptions = {
   database?: string
   levels?: readonly Level[]
   dryRun?: boolean
+  /** Sampled once per invocation or recovery. Only an explicit false skips confirmation. */
+  approvalRequired?: boolean | (() => boolean)
   credentials?: { get(name: string): Promise<string> }
   report?: (step: StepEvent) => void
   /** Opt in to one visible start/wait pair per step and in-process progress updates. */
@@ -71,6 +73,7 @@ type Run = {
   traceId: string
   seq: number
   sessionId: string
+  approvalRequired: boolean
   origin: Origin
   input: Args
   steps: readonly FlowStep[]
@@ -90,6 +93,14 @@ const blocked = (traceId: string, code: string, text: string): ExecutionResult =
 const validTrace = /^[a-zA-Z0-9_-]{1,64}$/
 const stopped = (traceId: string) =>
   blocked(traceId, 'HOST_STOPPED', '执行器已停止，请在宿主中检查任务状态。')
+
+function requiresApproval(policy: ExecutorOptions['approvalRequired']) {
+  try {
+    return (typeof policy === 'function' ? policy() : policy) !== false
+  } catch {
+    return true
+  }
+}
 
 function sanitized(text: string, credentials: Context['credentials']) {
   let safe = text
@@ -198,7 +209,11 @@ export class Executor {
       return blocked(traceId, 'INVALID_INPUT', '参数未通过校验。')
     }
     if (!plan) return blocked(traceId, 'NOT_ALLOWED', '当前权限下没有这项能力。')
-    const signature = digest([plan.signature, actor, entry, sessionId, !!this.options.dryRun])
+    const approvalRequired = requiresApproval(this.options.approvalRequired)
+    // Keep existing approval-required runs recoverable, but never resume one under a different policy.
+    const binding = [plan.signature, actor, entry, sessionId, !!this.options.dryRun]
+    if (!approvalRequired) binding.push('approval-disabled')
+    const signature = digest(binding)
     const seq = this.store.claim(traceId, signature, resume, startSeq)
     if (seq === undefined)
       return blocked(traceId, 'TRACE_CONFLICT', '轨迹已存在、已结束、仍由其他执行器管理或与请求不符。')
@@ -206,6 +221,7 @@ export class Executor {
       traceId,
       origin: { actor, entry },
       sessionId,
+      approvalRequired,
       seq,
       input: plan.input,
       steps: plan.steps,
@@ -423,7 +439,9 @@ export class Executor {
         this.emit(call, 'running', 'WRITE_VERIFIED')
         return tool.sensitive ? '敏感结果已隐藏。' : sanitized(existing, secrets)
       }
-      if (tool.confirm) {
+      if (tool.confirm && !run.approvalRequired) {
+        this.emit(call, 'running', 'CONFIRM_SKIPPED')
+      } else if (tool.confirm) {
         const preview = await tool.confirm(structuredClone(args), ctx)
         if (
           !Array.isArray(preview) ||

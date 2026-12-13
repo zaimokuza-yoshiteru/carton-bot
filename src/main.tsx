@@ -51,7 +51,8 @@ import './workflows.css'
 import './studio.css'
 import './avatars.css'
 import './diagnostics.css'
-import { Chat, chatLanding } from './Chat'
+import { Chat } from './Chat'
+import { chatLanding, useConversation } from './assistant'
 import './chat.css'
 import './traces.css'
 import './controls.css'
@@ -310,6 +311,7 @@ function App({ initial }: { initial: State }) {
     }
   }, [])
   const [panel, setPanel] = useState<Panel>()
+  const conversation = useConversation(chat || panel === '设置')
   const [node, setNode] = useState('')
   const [replay, setReplay] = useState<Replay>()
   const [lost, setLost] = useState(false)
@@ -524,6 +526,7 @@ function App({ initial }: { initial: State }) {
       )}
       {chat ? (
         <Chat
+          session={conversation}
           tasks={live.tasks}
           inspect={inspectLogs}
           locate={(id) => {
@@ -646,7 +649,9 @@ function App({ initial }: { initial: State }) {
           close={() => setPanel(undefined)}
           wide={!/^stage[0-6]$/.test(node) || panel !== '能力中心'}
         >
-          {panel === '设置' && <Settings traceId={logQuery} />}
+          {panel === '设置' && (
+            <Settings traceId={logQuery} session={chatLanding ? conversation : undefined} />
+          )}
           {panel === '实验室' && <Lab launch={launch} remaining={30 - running} />}
           {panel === '任务历史' && (
             <History

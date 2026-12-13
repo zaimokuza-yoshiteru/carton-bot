@@ -1,6 +1,7 @@
 {
   "v": 1,
   "levels": ["read"],
+  "approvalRequired": false,
   "dryRun": true,
   "model": "off"
 }

@@ -8,6 +8,7 @@ import {
   CircleAlert,
   Clock3,
   FileSearch,
+  FlaskConical,
   KeyRound,
   ListChecks,
   LoaderCircle,
@@ -21,44 +22,9 @@ import {
 import type { Conversation, Turn } from '../workspace/contracts'
 import type { Task } from './core/runtime'
 import { last } from './core/runtime'
-import { hasAssistant } from './monitor'
+import { chatLanding, type ChatSession } from './assistant'
 import { time, Badge, Modal, waitLabel } from './panels'
 import { Grok } from './avatars/Grok'
-
-function launch() {
-  if (!hasAssistant) return { token: '', sessionId: '' }
-  const empty = { token: '', sessionId: crypto.randomUUID() }
-  const token = new URLSearchParams(location.hash.slice(1)).get('access')
-  if (token) history.replaceState(null, '', location.pathname)
-  try {
-    if (token && /^[a-f0-9]{64}$/.test(token)) sessionStorage.setItem('carton.access', token)
-    const sessionId = sessionStorage.getItem('carton.session') || empty.sessionId
-    sessionStorage.setItem('carton.session', sessionId)
-    return { token: sessionStorage.getItem('carton.access') || '', sessionId }
-  } catch {
-    return { ...empty, token: token || '' }
-  }
-}
-const access = launch()
-export const chatLanding = !!access.token
-
-async function request(route: string, data: object = {}): Promise<Conversation> {
-  const resp = await fetch('/api/assistant/' + route, {
-    method: 'POST',
-    headers: {
-      'X-Carton-Client': 'dashboard',
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + access.token
-    },
-    body: JSON.stringify({ ...data, sessionId: access.sessionId }),
-    signal: AbortSignal.timeout(50000)
-  })
-  if (resp.status === 401) throw Error('本次授权已失效，请从桌面端或终端中的新链接进入。')
-  if (resp.status === 409) throw Error('会话状态已变化，请刷新对话。')
-  if (resp.status === 429) throw Error('工作台繁忙，请稍后重试。')
-  if (!resp.ok) throw Error('未能获取结果，请核对执行记录。')
-  return resp.json()
-}
 
 const starters = [
   { title: '运行工作台巡检', icon: ListChecks, name: 'workspace_check' },
@@ -67,7 +33,12 @@ const starters = [
 ]
 const levels: Record<string, string> = { read: '只读', write: '写入', send: '发送', irreversible: '不可逆' }
 const traceShort = (traceId: string) => traceId.slice(0, 8).toUpperCase()
-type Props = { tasks: Task[]; inspect: (id: string) => void; locate: (id: string) => void }
+type Props = {
+  session: ChatSession
+  tasks: Task[]
+  inspect: (id: string) => void
+  locate: (id: string) => void
+}
 type Capability = Conversation['capabilities'][number]
 
 function Steps({ task }: { task: Task }) {
@@ -185,12 +156,10 @@ function ParametersForm({
   )
 }
 
-export function Chat({ tasks, inspect, locate }: Props) {
-  const [data, setData] = useState<Conversation>()
+export function Chat({ session, tasks, inspect, locate }: Props) {
+  const { data, action, error, refresh, submit } = session
   const [text, setText] = useState('')
   const [sending, setSending] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const [chosen, choose] = useState('')
   const [clearing, setClearing] = useState(false)
   const [menu, setMenu] = useState(false)
@@ -199,66 +168,35 @@ export function Chat({ tasks, inspect, locate }: Props) {
   const body = useRef<HTMLDivElement>(null)
   const turns = data?.turns ?? []
   const pending = turns.find((t) => t.pending)?.pending
-  const blocked = busy || !!data?.busy
+  const thinking = (!!action && action !== 'approval') || !!data?.busy
+  const blocked = thinking || action === 'approval'
   const writable = !!data && !blocked && !pending && !error
   const selected = chosen || data?.running?.traceId || turns.at(-1)?.traceId
   const task = tasks.find((task) => task.traceId === selected)
   const available = data?.capabilities ?? []
+  const changes = Object.keys(levels)
+    .filter((level) => level !== 'read' && available.some((cap) => cap.level === level))
+    .map((level) => levels[level])
+    .join('、')
   const presets = starters.filter((item) => available.some((c) => c.name === item.name))
-  const [revision, refresh] = useState(0)
-
-  useEffect(() => {
-    if (!access.token) return
-    let disposed = false
-    let timer: number
-    async function sync() {
-      try {
-        const next = await request('state')
-        if (disposed) return
-        setData(next)
-        setError('')
-        const card = next.turns.at(-1)?.pending
-        if (next.busy || card)
-          timer = window.setTimeout(sync, next.busy ? 1200 : Math.max(500, card!.expiresAt - Date.now() + 20))
-      } catch (e) {
-        if (!disposed) setError(e instanceof Error ? e.message : '连接中断')
-      }
-    }
-    sync()
-    return () => {
-      disposed = true
-      window.clearTimeout(timer)
-    }
-  }, [revision])
   useEffect(() => {
     if (body.current) body.current.scrollTop = body.current.scrollHeight
-  }, [turns.length, sending, pending?.id, blocked])
+  }, [turns.length, sending, pending?.id, thinking])
 
-  async function send(route = 'ask', payload?: object, question = text.trim()) {
+  async function send(route: 'ask' | 'clear' | 'decide' = 'ask', payload?: object, question = text.trim()) {
     if (!data || blocked || (route === 'ask' && (!question || !writable))) return
-    setBusy(true)
     setMenu(false)
     setClearing(false)
     if (route === 'ask') {
       setSending(question)
       setText('')
     }
-    try {
-      const next = await request(route, payload ?? { question })
-      setData(next)
+    if (await submit(route, payload ?? { question })) {
       choose('')
       if (route === 'clear') setText('')
-      if (next.busy || next.turns.at(-1)?.pending) refresh((n) => n + 1)
-    } catch (e) {
-      setError(
-        e instanceof Error && e.name === 'Error' ? e.message : '连接已中断，请刷新对话核对结果，勿重复提交。'
-      )
-      if (route === 'ask') setText(question)
-    } finally {
-      setBusy(false)
-      setSending('')
-      requestAnimationFrame(() => input.current?.focus())
-    }
+    } else if (route === 'ask') setText(question)
+    setSending('')
+    requestAnimationFrame(() => input.current?.focus())
   }
 
   function fill(command: string) {
@@ -347,12 +285,12 @@ export function Chat({ tasks, inspect, locate }: Props) {
           </div>
         )}
         <div className="chat-scroll" ref={body} role="log" aria-label="对话记录">
-          {!turns.length && !sending && !blocked ? (
+          {!turns.length && !sending && !thinking ? (
             <div className="chat-welcome">
               <Grok />
-              <h1>{!access.token ? '对话需要授权' : '今天想处理什么？'}</h1>
+              <h1>{!chatLanding ? '对话需要授权' : '今天想处理什么？'}</h1>
               <p>
-                {!access.token
+                {!chatLanding
                   ? '从桌面端或启动终端中的专属链接进入。'
                   : !data
                     ? '正在读取本机能力…'
@@ -427,7 +365,7 @@ export function Chat({ tasks, inspect, locate }: Props) {
               {(sending || data?.running) && (
                 <div className="question">{sending || data?.running?.question}</div>
               )}
-              {blocked && (
+              {thinking && (
                 <div className="thinking">
                   <LoaderCircle />
                   正在处理…
@@ -442,8 +380,23 @@ export function Chat({ tasks, inspect, locate }: Props) {
             <div role="alert">
               <CircleAlert />
               {error}
-              <button onClick={() => refresh((n) => n + 1)}>刷新对话</button>
+              <button onClick={refresh}>刷新对话</button>
             </div>
+          )}
+          {data?.dryRun ? (
+            <div className="approval-mode" role="status">
+              <FlaskConical />
+              演练中，不调用工具
+            </div>
+          ) : (
+            data &&
+            !error &&
+            changes && (
+              <div className="approval-mode" role="status" data-required={data.approvalRequired}>
+                {data.approvalRequired ? <ShieldCheck /> : <CircleAlert />}
+                新任务 · {changes}操作{data.approvalRequired ? '需审批' : '可直接执行'}
+              </div>
+            )
           )}
           <div className="composer">
             {menu && (
@@ -467,7 +420,7 @@ export function Chat({ tasks, inspect, locate }: Props) {
               placeholder={
                 pending
                   ? '请先在卡片中批准或拒绝'
-                  : !access.token
+                  : !chatLanding
                     ? '当前页面仅可查看监控'
                     : data?.model
                       ? '输入你的目标，或选择可用能力…'
@@ -495,7 +448,7 @@ export function Chat({ tasks, inspect, locate }: Props) {
                 {text.length > 1400 && <small>{text.length}/1600</small>}
                 <span className="model-mode">
                   <i />
-                  {data?.model ? '模型对话' : access.token ? '本机指令' : '未授权'}
+                  {data?.model ? '模型对话' : chatLanding ? '本机指令' : '未授权'}
                 </span>
                 <button
                   className="chat-send"

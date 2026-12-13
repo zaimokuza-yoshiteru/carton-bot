@@ -263,6 +263,23 @@
   border-radius: 10px;
   margin-bottom: 8px;
 }
+.approval-mode {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--spot);
+}
+.approval-mode[data-required='true'] {
+  color: var(--quiet);
+}
+.approval-mode svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
 .composer {
   position: relative;
   padding: 17px;

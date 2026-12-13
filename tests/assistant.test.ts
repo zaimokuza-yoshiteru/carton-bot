@@ -21,16 +21,21 @@ async function fixture(
   const config = join(home, 'registry.json')
   writeFileSync(config, JSON.stringify({ v: 1, sources: [{ id: 'inbox', name: '本机收件箱' }], tools: [] }))
   if (preferences) writeFileSync(join(home, 'workspace.json'), JSON.stringify(preferences))
-  const app = await startWorkspace({ home, config, template: false, port: 0, model: null, ...options })
+  const start = () => startWorkspace({ home, config, template: false, port: 0, model: null, ...options })
+  let app = await start()
   t.after(async () => {
     await app.close()
     rmSync(home, { recursive: true, force: true })
   })
-  const token = new URLSearchParams(new URL(app.launchUrl).hash.slice(1)).get('access') ?? ''
-  assert(token)
   const headers = { 'x-carton-client': 'dashboard' }
 
+  function accessToken() {
+    const token = new URLSearchParams(new URL(app.launchUrl).hash.slice(1)).get('access')
+    assert(token)
+    return token
+  }
   function client() {
+    const token = accessToken()
     const sessionId = randomUUID()
     async function post(path: string, body: object) {
       return fetch(app.url + '/api/assistant/' + path, {
@@ -53,6 +58,7 @@ async function fixture(
     return {
       sessionId,
       state: () => send('state'),
+      setApproval: (approvalRequired: boolean) => send('approval', { approvalRequired }),
       ask: (question: string) => send('ask', { question }),
       decide: (id: string, decision: 'approved' | 'rejected') => send('decide', { id, decision }),
       clear: () => send('clear'),
@@ -94,9 +100,25 @@ async function fixture(
     app.monitor.journal.flush()
     const logs = readFileSync(join(home, 'logs', 'events.0.jsonl'), 'utf8')
     const data = JSON.stringify([await state.json(), await diagnostics.json(), audit()]) + logs
-    for (const sample of [...samples, token]) assert(!data.includes(JSON.stringify(sample).slice(1, -1)))
+    for (const sample of [...samples, accessToken()])
+      assert(!data.includes(JSON.stringify(sample).slice(1, -1)))
   }
-  return { app, client, trace, audit, checkPrivacy }
+  async function restart() {
+    await app.close()
+    app = await start()
+    return client()
+  }
+  return {
+    get app() {
+      return app
+    },
+    home,
+    client,
+    trace,
+    audit,
+    checkPrivacy,
+    restart
+  }
 }
 
 const plugin = {
@@ -228,6 +250,7 @@ test('个人设置可禁用模型、缩小授权及启用演练，不能提权�
   assert.equal(state.model, false)
   assert(!state.capabilities.some((c) => c.name === writer.name))
   const rehearsal = await fixture(t, restricted, { v: 1, dryRun: true })
+  assert.equal((await rehearsal.client().state()).dryRun, true)
   assert.equal(
     (await rehearsal.client().ask('/archive_item {"item":"demo"}')).turns.at(-1)?.code,
     'SHADOW_ONLY'
@@ -237,12 +260,15 @@ test('个人设置可禁用模型、缩小授权及启用演练，不能提权�
     { plugin: { ...restricted.plugin, dryRun: true } },
     { v: 1, dryRun: false }
   )
+  assert.equal((await enforced.client().state()).dryRun, true)
   assert.equal((await enforced.client().ask('/source_status')).turns.at(-1)?.code, 'SHADOW_ONLY')
   const noTools = await fixture(t, {}, { v: 1, levels: [] })
   const offline = (await noTools.client().ask('检查最近失败情况')).turns.at(-1)
   assert.equal(offline?.code, 'AI_CLARIFY')
   assert.deepEqual(offline?.options, [])
   put({ command: 'not-allowed' })
+  assert.throws(() => checkWorkspace(options), /workspace\.json/)
+  put({ approvalRequired: 'false' })
   assert.throws(() => checkWorkspace(options), /workspace\.json/)
   put({ levels: ['admin'] })
   await assert.rejects(startWorkspace(options), /workspace\.json/)
@@ -372,6 +398,132 @@ test('模型服务异常不传递原始错误，不重试网络错误，之后�
   await checkPrivacy('PRIVATE_PROVIDER_MESSAGE', 'PRIVATE_QUESTION')
 })
 
+test('工作台默认关闭审批，模型和指令仅直达已授权操作，切换不放行已有确认卡', async (t) => {
+  const writes: string[] = []
+  let previews = 0
+  const archive = defineTool({
+    ...plugin,
+    level: 'write',
+    confirm: () => {
+      previews++
+      return ['归档']
+    },
+    handler: ({ item }) => {
+      writes.push(item)
+      return 'done'
+    }
+  })
+  const { app, home, client, trace, audit } = await fixture(t, {
+    plugin: { levels: ['read', 'write'], tools: [archive] },
+    model: async () => ({ type: 'tool', name: 'archive_item', args: { item: 'first' } })
+  })
+  const owner = client(),
+    other = client()
+  assert.equal((await owner.state()).approvalRequired, false)
+  assert.equal((await owner.state()).dryRun, false)
+  const [automatic] = (await owner.ask('归档一下')).turns
+  assert.equal(automatic.status, 'completed')
+  assert.equal(automatic.pending, undefined)
+  trace(automatic.traceId, ['CHAT_ASK', 'CHAT_PLAN', 'CONFIRM_SKIPPED', 'TOOL_STARTED', 'TOOL_COMPLETED'])
+  assert(audit().every((row) => row.actor === 'ai' && row.confirm_id === null))
+  assert.equal(previews, 0)
+  assert.equal((await other.setApproval(true)).approvalRequired, true)
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'workspace.json'), 'utf8')), {
+    v: 1,
+    approvalRequired: true
+  })
+  assert.equal((await owner.state()).approvalRequired, true)
+  const pending = (await owner.ask('/archive_item {"item":"second"}')).turns[1].pending
+  assert(pending)
+  assert.equal((await owner.setApproval(false)).turns[1].pending?.id, pending.id)
+  assert.equal((await other.state()).approvalRequired, false)
+  await other.denied('ask', { question: '归档一下', expectedApprovalRequired: true }, 'APPROVAL_CHANGED')
+  assert.deepEqual((await other.state()).turns, [])
+  await owner.denied('clear', {}, 'CONFIRM_REQUIRED')
+  assert.deepEqual(writes, ['first'])
+  await owner.decide(pending.id, 'rejected')
+  const direct = (await owner.ask('/archive_item {"item":"third"}')).turns[2]
+  assert.equal(direct.status, 'completed')
+  assert.equal(previews, 1)
+  assert.deepEqual(writes, ['first', 'third'])
+  assert.equal(audit().at(-1)?.actor, 'human')
+  assert.deepEqual(
+    app.monitor.journal.recent.map((row) => row.code).filter((code) => code.startsWith('APPROVAL_')),
+    ['APPROVAL_CHANGED', 'APPROVAL_DISABLED', 'APPROVAL_ENABLED']
+  )
+})
+
+test('审批设置要求本机对话授权，重启保留偏好，保存失败不改动原配置或运行状态', async (t) => {
+  const prefs = { v: 1, levels: ['read'], dryRun: true, model: 'off' }
+  const { app, home, client, restart } = await fixture(t, {}, prefs)
+  const session = client()
+  const path = join(home, 'workspace.json')
+  for (const [origin, status] of [
+    [app.url, 401],
+    ['https://example.invalid', 403]
+  ] as const) {
+    const result = await fetch(app.url + '/api/assistant/approval', {
+      method: 'POST',
+      headers: { 'x-carton-client': 'dashboard', Origin: origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.sessionId, approvalRequired: true })
+    })
+    assert.equal(result.status, status)
+  }
+  await session.denied('approval', { approvalRequired: 'false' }, 'INVALID_REQUEST', 400)
+  await session.denied('approval', { approvalRequired: false, levels: ['write'] }, 'INVALID_REQUEST', 400)
+  await session.denied('ask', { question: 'test', approvalRequired: false }, 'INVALID_REQUEST', 400)
+  assert.equal((await session.state()).approvalRequired, false)
+  await session.setApproval(true)
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { ...prefs, approvalRequired: true })
+  const next = await restart()
+  assert.equal((await next.state()).approvalRequired, true)
+  const separate = await fixture(t)
+  assert.equal((await separate.client().state()).approvalRequired, false)
+  writeFileSync(path, '{')
+  await next.denied('approval', { approvalRequired: false }, 'APPROVAL_SAVE_FAILED', 500)
+  assert.equal((await next.state()).approvalRequired, true)
+  assert.equal(readFileSync(path, 'utf8'), '{')
+})
+
+test('模型规划期间切换审批，不改变提交请求时的策略', async (t) => {
+  const gate = Promise.withResolvers<void>()
+  let writes = 0
+  const archive = defineTool({
+    ...plugin,
+    level: 'write',
+    confirm: () => ['归档'],
+    handler: () => String(++writes)
+  })
+  const { client } = await fixture(
+    t,
+    {
+      plugin: { levels: ['read', 'write'], tools: [archive] },
+      model: async () => {
+        await gate.promise
+        return { type: 'tool', name: 'archive_item', args: { item: 'queued' } }
+      }
+    },
+    { v: 1, approvalRequired: true }
+  )
+  const owner = client()
+  try {
+    assert((await owner.ask('归档记录')).busy)
+    await client().setApproval(false)
+  } finally {
+    gate.resolve()
+  }
+  let result = await owner.state()
+  for (let i = 0; result.busy && i < 100; i++) {
+    await sleep(10)
+    result = await owner.state()
+  }
+  assert.equal(result.approvalRequired, false)
+  assert(result.turns[0]?.pending)
+  assert.equal(writes, 0)
+  await owner.decide(result.turns[0].pending.id, 'approved')
+  assert.equal(writes, 1)
+})
+
 test('审批绑定发起会话和原始目标，拒绝替换参数、重复确认和文字批准', async (t) => {
   const writes: string[] = []
   const archive = defineTool({
@@ -384,13 +536,17 @@ test('审批绑定发起会话和原始目标，拒绝替换参数、重复确�
     }
   })
   const requests: Parameters<Model>[0][] = []
-  const { client, trace, audit, checkPrivacy } = await fixture(t, {
-    plugin: { levels: ['read', 'write'], tools: [archive] },
-    model: async (input) => {
-      requests.push(input)
-      return { type: 'tool', name: 'archive_item', args: { item: 'PRIVATE_ITEM' } }
-    }
-  })
+  const { client, trace, audit, checkPrivacy } = await fixture(
+    t,
+    {
+      plugin: { levels: ['read', 'write'], tools: [archive] },
+      model: async (input) => {
+        requests.push(input)
+        return { type: 'tool', name: 'archive_item', args: { item: 'PRIVATE_ITEM' } }
+      }
+    },
+    { v: 1, approvalRequired: true }
+  )
   const owner = client(),
     other = client()
   await owner.denied('ask', { question: '请求', traceId: 'forged', actor: 'human' }, 'INVALID_REQUEST', 400)

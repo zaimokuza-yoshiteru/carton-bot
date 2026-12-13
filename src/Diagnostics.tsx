@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowUp, Copy, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowUp, Copy, RefreshCw, Search, ShieldCheck, Trash2 } from 'lucide-react'
+import type { ChatSession } from './assistant'
 import { diagnostics, monitoring, type Diagnostics } from './monitor'
 import { time } from './panels'
 import { healthStatus } from './core/health'
@@ -46,7 +47,50 @@ function Sources({ data }: { data: Diagnostics }) {
   )
 }
 
-export function Settings({ traceId }: { traceId: string }) {
+function ApprovalSetting({ session }: { session: ChatSession }) {
+  const { data, action, error, refresh, submit } = session
+  const required = data?.approvalRequired
+  return (
+    <section className="approval-setting">
+      <div className="row">
+        <strong id="approval-title" className="inline">
+          <ShieldCheck />
+          操作审批
+        </strong>
+        {typeof required === 'boolean' ? (
+          <button
+            role="switch"
+            aria-labelledby="approval-title"
+            aria-describedby="approval-detail"
+            aria-checked={required}
+            aria-disabled={!!action || !!error}
+            onClick={() => {
+              if (!action && !error) submit('approval', { approvalRequired: !required })
+            }}
+          >
+            {action === 'approval' ? '保存中…' : required ? '已开启' : '已关闭'}
+            <span aria-hidden="true" />
+          </button>
+        ) : (
+          !error && <span>读取中…</span>
+        )}
+      </div>
+      <p id="approval-detail">
+        {data?.dryRun && '当前为演练模式，工具不会执行。'}
+        {data?.dryRun ? '退出演练后，若审批关闭' : '关闭后'}，已授权的操作（含 AI
+        发起的写入、发送和不可逆操作）将直接执行。仅影响本机新任务，待确认卡片仍需处理。
+      </p>
+      {error && (
+        <div className="inline" role="alert">
+          {error}
+          <button onClick={refresh}>重新读取</button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function Settings({ traceId, session }: { traceId: string; session?: ChatSession }) {
   const [data, setData] = useState<Diagnostics>()
   const [sources, setSources] = useState(false)
   const [query, setQuery] = useState(traceId)
@@ -114,6 +158,7 @@ export function Settings({ traceId }: { traceId: string }) {
         else if (!snapshot) setSnapshot(data.rows)
       }}
     >
+      {session && <ApprovalSetting session={session} />}
       <div className="row diagnostic-toolbar">
         {monitoring ? (
           <div role="group" aria-label="设置视图" className="diagnostic-views">

@@ -24,6 +24,7 @@ async function checkWelcome(browser: Browser) {
   try {
     await page.goto(service.launchUrl)
     await page.getByText('模型对话', { exact: true }).waitFor({ timeout: 8000 })
+    assert.equal(await page.locator('.approval-mode').count(), 0)
     assert.equal(new URL(page.url()).hash, '')
     const logo = page.locator('header .brand-mark')
     await logo.evaluate((img: HTMLImageElement) => img.decode())
@@ -67,6 +68,24 @@ async function main() {
   const input = page.getByLabel('输入消息')
   const workspace = await serve()
   try {
+    // A plain monitor URL and the standalone simulator have no chat authority.
+    const reader = await browser.newPage()
+    try {
+      const assistantRequests: string[] = []
+      reader.on('request', (req) => {
+        const path = new URL(req.url()).pathname
+        if (path.startsWith('/api/assistant/')) assistantRequests.push(path)
+      })
+      for (const url of [workspace.url, workspace.url + '/demo.html']) {
+        await reader.goto(url)
+        await reader.getByRole('button', { name: '设置', exact: true }).click()
+        await reader.getByLabel('筛选日志').waitFor()
+        assert.equal(await reader.getByRole('switch', { name: '操作审批' }).count(), 0)
+      }
+      assert.deepEqual(assistantRequests, [])
+    } finally {
+      await reader.close()
+    }
     await page.goto(workspace.launchUrl)
     await page.locator('.starters button').first().waitFor()
     assert.equal(new URL(page.url()).hash, '')
@@ -149,10 +168,63 @@ async function main() {
   })
   try {
     await page.goto(controlled.launchUrl)
+    const approval = page.getByRole('switch', { name: '操作审批' })
+    const mode = page.locator('.approval-mode')
+    await mode.filter({ hasText: '可直接执行' }).waitFor()
+    await click('设置')
+    await approval.waitFor()
+    assert.equal(await approval.isChecked(), false)
+    await page.route(
+      '**/api/assistant/approval',
+      (route) => route.fulfill({ status: 500, json: { code: 'APPROVAL_SAVE_FAILED' } }),
+      { times: 1 }
+    )
+    await approval.click()
+    await page.locator('dialog [role="alert"]').filter({ hasText: '审批设置保存失败' }).waitFor()
+    assert.equal(await approval.isChecked(), false)
+    await click('重新读取')
+    await page.locator('dialog [role="alert"]').waitFor({ state: 'hidden' })
+    await approval.press('Space')
+    await page.getByRole('switch', { name: '操作审批', checked: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await mode.filter({ hasText: '需审批' }).waitFor()
     await page.locator('.chat-catalog button').filter({ hasText: '标记项目' }).click()
     await page.locator('.tool-fields select').selectOption('web')
     await click('填入对话')
     assert.equal(await input.inputValue(), '/mark {"item":"web"}')
+    // Delay delivery until a second authorized window has turned approval off.
+    const other = await browser.newPage()
+    other.setDefaultTimeout(6000)
+    try {
+      await other.goto(controlled.launchUrl)
+      await other.getByRole('button', { name: '设置', exact: true }).click()
+      const enabled = other.getByRole('switch', { name: '操作审批', checked: true })
+      await enabled.waitFor()
+      await page.route(
+        '**/api/assistant/ask',
+        async (route) => {
+          await enabled.click()
+          await other.getByRole('switch', { name: '操作审批', checked: false }).waitFor()
+          await route.continue()
+        },
+        { times: 1 }
+      )
+      await input.press('Enter')
+      await page
+        .locator('.composer-wrap [role="alert"]')
+        .filter({ hasText: '其他窗口已切换操作审批' })
+        .waitFor()
+      assert.equal(count, 0)
+      assert.equal(await input.inputValue(), '/mark {"item":"web"}')
+      await click('刷新对话')
+      await mode.filter({ hasText: '可直接执行' }).waitFor()
+    } finally {
+      await other.close()
+    }
+    await click('设置')
+    await approval.click()
+    await page.getByRole('switch', { name: '操作审批', checked: true }).waitFor()
+    await click('关闭')
     await input.press('Enter')
     await page.locator('.approval').waitFor()
     await page.getByText('项目 · web').waitFor()
@@ -160,21 +232,56 @@ async function main() {
     assert.ok(await input.isDisabled())
     await page.reload()
     await page.locator('.approval').waitFor()
+    await mode.filter({ hasText: '需审批' }).waitFor()
     await capture('build/chat-approve')
     await click('批准')
     await page.getByText('已标记', { exact: true }).waitFor()
     assert.equal(count, 1)
     await input.fill('标记项目')
     await input.press('Enter')
+    await page.locator('.approval').waitFor()
+    await click('深色模式')
+    await page.setViewportSize({ width: 320, height: 720 })
+    await click('设置')
+    await page.getByRole('switch', { name: '操作审批', checked: true }).waitFor()
+    assert.ok(await page.locator('dialog .diagnostic').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await approval.click()
+    await page.getByRole('switch', { name: '操作审批', checked: false }).waitFor()
+    await click('关闭')
+    await mode.filter({ hasText: '可直接执行' }).waitFor()
+    assert.ok(await page.locator('.approval').isVisible())
+    assert.ok(await input.isDisabled())
+    assert.equal(count, 1)
+    await page.setViewportSize(desktop)
     await click('拒绝')
     await page
       .locator('.reply')
       .getByText(/已拒绝/)
       .waitFor()
     assert.equal(count, 1)
+    await input.fill('再次标记项目')
+    await input.press('Enter')
+    await page.locator('.chat-turn').nth(2).getByText('已标记', { exact: true }).waitFor()
+    assert.equal(count, 2)
+    assert.equal(await page.locator('.approval').count(), 0)
     assert.deepEqual(errors, [])
   } finally {
     await controlled.close()
+  }
+  const rehearsal = await serve({ plugin: { tools: [write], levels: ['read', 'write'], dryRun: true } })
+  try {
+    await page.goto(rehearsal.launchUrl)
+    await page.getByText('演练中，不调用工具', { exact: true }).waitFor()
+    assert.equal(await page.getByText(/可直接执行/).count(), 0)
+    await click('设置')
+    await page.locator('.approval-setting').filter({ hasText: '当前为演练模式，工具不会执行' }).waitFor()
+    await click('关闭')
+    await input.fill('/mark {"item":"api"}')
+    await input.press('Enter')
+    await page.locator('.turn-meta').waitFor()
+    assert.equal(count, 2)
+  } finally {
+    await rehearsal.close()
   }
   let ready = false
   let checks = 0
@@ -228,7 +335,7 @@ async function main() {
   } finally {
     await waiting.close()
   }
-  console.log('对话、日志关联、工具目录、移动布局、插件模型、人工确认与轮询进度通过')
+  console.log('对话、日志关联、工具目录、移动布局、插件模型、操作审批、待确认卡片与轮询进度通过')
   await browser.close()
 }
 main().catch((error) => {

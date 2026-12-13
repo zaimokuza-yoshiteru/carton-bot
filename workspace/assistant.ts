@@ -21,7 +21,11 @@ function fields(input: Record<string, unknown>): Field[] {
 }
 
 const state = z.strictObject({ sessionId: z.uuid() })
-const ask = state.extend({ question: z.string().trim().min(1).max(1600) })
+const ask = state.extend({
+  question: z.string().trim().min(1).max(1600),
+  expectedApprovalRequired: z.boolean().optional()
+})
+const approval = state.extend({ approvalRequired: z.boolean() })
 const decide = state.extend({ id: z.string().min(1).max(128), decision: z.enum(['approved', 'rejected']) })
 type Session = { turns: Turn[]; busy: boolean; running?: Conversation['running']; lastSeen: number }
 const messages: Record<string, string> = {
@@ -62,6 +66,11 @@ export class Assistant {
   constructor(
     private executor: Executor,
     private monitor: Monitor,
+    private policy: {
+      readonly approvalRequired: boolean
+      readonly dryRun: boolean
+      setApproval(required: boolean): void
+    },
     private model?: Model
   ) {}
 
@@ -69,6 +78,8 @@ export class Assistant {
     return {
       turns: session.turns,
       model: !!this.model,
+      dryRun: this.policy.dryRun,
+      approvalRequired: this.policy.approvalRequired,
       busy: session.busy,
       running: session.running,
       capabilities: this.executor.catalog().map(({ input, ...cap }) => ({ ...cap, fields: fields(input) }))
@@ -99,6 +110,20 @@ export class Assistant {
       }
     }
     if (path === '/api/assistant/state' && state.safeParse(input).success) return this.view(session)
+    if (path === '/api/assistant/approval') {
+      const data = approval.safeParse(input)
+      if (!data.success) throw new InputError('INVALID_REQUEST')
+      const { approvalRequired } = data.data
+      if (this.policy.approvalRequired !== approvalRequired) {
+        try {
+          this.policy.setApproval(approvalRequired)
+        } catch {
+          throw new InputError('APPROVAL_SAVE_FAILED', 500)
+        }
+        this.monitor.system(approvalRequired ? 'APPROVAL_ENABLED' : 'APPROVAL_DISABLED')
+      }
+      return this.view(session)
+    }
     if (session.busy) throw new InputError('SESSION_BUSY', 409)
     const waiting = session.turns.find((turn) => turn.pending)
     if (path === '/api/assistant/clear' && state.safeParse(input).success) {
@@ -128,6 +153,10 @@ export class Assistant {
     } else if (path === '/api/assistant/ask') {
       const data = ask.safeParse(input)
       if (!data.success) throw new InputError('INVALID_REQUEST')
+      // A stale tab may still promise a confirmation card. Never run under an unexpected policy.
+      const expected = data.data.expectedApprovalRequired
+      if (expected !== undefined && expected !== this.policy.approvalRequired)
+        throw new InputError('APPROVAL_CHANGED', 409)
       if (waiting) throw new InputError('CONFIRM_REQUIRED', 409)
       if (this.sessions.size >= 32 && !this.sessions.has(sessionId))
         throw new InputError('SESSION_LIMIT', 429)

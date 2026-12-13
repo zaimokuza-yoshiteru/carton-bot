@@ -123,6 +123,147 @@ test('确认号绑定会话和原始参数，审批时复核目标，禁止并�
   assert.equal((await app.invoke(request, { ...actor, traceId: next.traceId })).code, 'TRACE_CONFLICT')
 })
 
+test('关闭审批仅跳过预览与等待，保留权限、参数、资源锁、演练和真实审计来源', async (t) => {
+  const database = fixture(t)
+  const events: StepEvent[] = []
+  let writes = 0
+  const write = defineTool({
+    ...writeBase,
+    resources: ['sample'],
+    confirm: () => assert.fail('不应调用预览'),
+    handler: () => {
+      writes++
+      return 'done'
+    }
+  })
+  const opts: ExecutorOptions = {
+    database,
+    tools: [write, read],
+    levels: ['read', 'write'],
+    approvalRequired: false,
+    report: (e) => events.push(e)
+  }
+  const app = create(t, opts)
+  assert.equal((await create(t, { ...opts, levels: ['read'] }).invoke(request)).code, 'NOT_ALLOWED')
+  assert.equal((await app.invoke({ ...request, args: { item: '' } })).code, 'INVALID_INPUT')
+  assert.equal((await create(t, { ...opts, dryRun: true }).invoke(request)).code, 'SHADOW_ONLY')
+  assert.equal((await app.invoke({ ...request, name: 'inspect' })).code, 'TOOL_COMPLETED')
+  const [first, busy] = await Promise.all([app.invoke(request, actor), app.invoke(request, actor)])
+  assert.equal(first.code, 'TOOL_COMPLETED')
+  assert.equal(first.pending, undefined)
+  assert.equal(busy.code, 'RESOURCE_BUSY')
+  assert.equal(writes, 1)
+  assert.deepEqual(
+    events.filter((e) => e.code === 'CONFIRM_SKIPPED').map((e) => e.traceId),
+    [first.traceId]
+  )
+  const codes = ['CONFIRM_SKIPPED', 'TOOL_STARTED', 'TOOL_COMPLETED']
+  assert.deepEqual(
+    events.filter((e) => e.traceId === first.traceId).map((e) => e.code),
+    codes
+  )
+  const db = new DatabaseSync(database, { readOnly: true })
+  try {
+    const rows = db.prepare('SELECT * FROM executor_audit WHERE trace_id=? ORDER BY seq').all(first.traceId)
+    assert.deepEqual(
+      rows.map((row) => row.result_code),
+      codes
+    )
+    assert(rows.every((row) => row.confirm_id === null && row.actor === 'ai' && row.entry === 'chat'))
+  } finally {
+    db.close()
+  }
+})
+
+test('发送和不可逆工具仍须显式授权，审批开关只控制确认卡', async (t) => {
+  for (const level of ['send', 'irreversible'] as const) {
+    let calls = 0
+    const tool = defineTool({
+      ...writeBase,
+      level,
+      confirm: () => ['测试操作'],
+      handler: () => String(++calls)
+    })
+    const tools = [tool]
+    const restricted = create(t, { tools, levels: ['read', 'write'], approvalRequired: false })
+    assert.equal((await restricted.invoke(request, actor)).code, 'NOT_ALLOWED')
+    const manual = create(t, { tools, levels: [level], approvalRequired: true })
+    const { pending } = await manual.invoke(request, actor)
+    assert(pending)
+    await manual.decide(pending.id, 'rejected', actor.sessionId)
+    assert.equal(calls, 0)
+    const automatic = create(t, { tools, levels: [level], approvalRequired: false })
+    assert.equal((await automatic.invoke(request, actor)).code, 'TOOL_COMPLETED')
+    assert.equal(calls, 1)
+  }
+})
+
+test('审批策略仅在任务开始时读取一次，切换开关不会替现有任务作出决定', async (t) => {
+  let required = true,
+    samples = 0,
+    writes = 0,
+    previews = 0
+  const write = defineTool({
+    ...writeBase,
+    confirm: () => {
+      previews++
+      return ['确认变更']
+    },
+    handler: () => {
+      if (++writes === 2) required = true
+      return 'done'
+    }
+  })
+  const flow = defineFlow({
+    name: 'process',
+    title: '处理',
+    description: '连续两步变更',
+    input,
+    steps: [
+      { id: 'one', tool: write.name, args: (i) => i },
+      { id: 'two', tool: write.name, args: (i) => i }
+    ]
+  })
+  const app = create(t, {
+    tools: [write],
+    flows: [flow],
+    levels: ['write'],
+    approvalRequired: () => {
+      samples++
+      return required
+    }
+  })
+  const action = { ...request, type: 'flow', name: flow.name } as const
+  const first = await app.invoke(action)
+  required = false
+  assert.equal(first.code, 'CONFIRM_REQUIRED')
+  const second = await app.decide(first.pending!.id, 'approved')
+  assert.equal(second.code, 'CONFIRM_REQUIRED')
+  assert.equal((await app.decide(second.pending!.id, 'rejected')).code, 'CONFIRM_REJECTED')
+  assert.deepEqual([samples, writes, previews], [1, 1, 3])
+
+  // The first automatic write switches approval back on. The second belongs to the same run.
+  assert.equal((await app.invoke(action)).code, 'TOOL_COMPLETED')
+  assert.deepEqual([samples, writes, previews], [2, 3, 3])
+  assert.equal((await app.invoke(request)).code, 'CONFIRM_REQUIRED')
+  assert.deepEqual([samples, writes, previews], [3, 3, 4])
+})
+
+test('缺省、读取失败或非布尔审批设置都要求人工确认', async (t) => {
+  const tool = defineTool({ ...writeBase, confirm: () => ['变更'], handler: () => assert.fail() })
+  for (const approvalRequired of [
+    undefined,
+    true,
+    () => {
+      throw Error('unavailable')
+    },
+    () => 0 as unknown as boolean
+  ]) {
+    const app = create(t, { tools: [tool], levels: ['write'], approvalRequired })
+    assert.equal((await app.invoke(request)).code, 'CONFIRM_REQUIRED')
+  }
+})
+
 test('拒绝、过期和演练都不执行写操作，演练也不查凭据或预览', async (t) => {
   const events: StepEvent[] = []
   let calls = 0,
@@ -346,9 +487,12 @@ test('宿主重启后验证原请求，已完成的写步骤仅回读，失效�
   const { traceId, pending } = await app.invoke(action, actor)
   const before = await app.decide(pending!.id, 'approved', actor.sessionId)
   assert.equal(writes, 1)
-  const other = create(t, options)
+  const other = create(t, { ...options, approvalRequired: true })
   assert.equal((await other.resume(traceId, action, actor)).code, 'TRACE_CONFLICT')
   app.close()
+  const automatic = create(t, { ...options, approvalRequired: false })
+  assert.equal((await automatic.resume(traceId, action, actor)).code, 'TRACE_CONFLICT')
+  assert.equal(writes, 1)
   assert.equal(
     (await other.resume(traceId, { ...action, args: { item: 'changed' } }, actor)).code,
     'TRACE_CONFLICT'
@@ -362,6 +506,42 @@ test('宿主重启后验证原请求，已完成的写步骤仅回读，失效�
   assert.equal(result.status, 'completed')
   assert.equal(writes, 2)
   assert.equal((await other.resume(traceId, action, actor)).code, 'TRACE_CONFLICT')
+})
+
+test('关闭审批时中断写入，恢复要求策略一致且只核实结果', async (t) => {
+  const database = fixture(t)
+  let writes = 0
+  const events: StepEvent[] = []
+  const tool = defineTool({
+    ...writeBase,
+    confirm: () => assert.fail(),
+    handler: () => {
+      writes++
+      app.close()
+      throw Error('interrupted')
+    },
+    reconcile: () => 'saved'
+  })
+  const options: ExecutorOptions = {
+    database,
+    tools: [tool],
+    levels: ['write'],
+    approvalRequired: false,
+    report: (event) => events.push(event)
+  }
+  const app = create(t, options)
+  const stopped = await app.invoke(request, actor)
+  assert.equal(stopped.code, 'HOST_STOPPED')
+  const restarted = create(t, { ...options, approvalRequired: true })
+  assert.equal((await restarted.resume(stopped.traceId, request, actor)).code, 'TRACE_CONFLICT')
+  const automatic = create(t, { ...options, approvalRequired: () => false })
+  const result = await automatic.resume(stopped.traceId, request, actor)
+  assert.equal(result.text, 'saved')
+  assert.equal(writes, 1)
+  assert.deepEqual(
+    events.map((event) => event.code),
+    ['CONFIRM_SKIPPED', 'TOOL_STARTED', 'WRITE_VERIFIED', 'TOOL_COMPLETED']
+  )
 })
 
 test('写入瞬间宿主崩溃后收回资源锁，结果未核实前不自动重写', async (t) => {

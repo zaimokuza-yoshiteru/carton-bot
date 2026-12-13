@@ -90,6 +90,66 @@ dialog.wide:has(.diagnostic) {
   font-size: 13px;
   background: transparent;
 }
+.approval-setting {
+  border: 1px solid var(--border);
+  background: var(--surface-log);
+  border-radius: 13px;
+  padding: 6px 14px 12px;
+  margin-bottom: 12px;
+}
+.approval-setting strong {
+  font-size: 15px;
+}
+.approval-setting p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.approval-setting [role='alert'] {
+  flex-wrap: wrap;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.approval-setting [role='alert'] button {
+  text-decoration: underline;
+}
+.approval-setting [role='switch'] {
+  min-height: 38px;
+  padding: 0 5px;
+  color: var(--quiet-ink);
+}
+.approval-setting [aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: default;
+}
+.approval-setting [role='switch'] span {
+  width: 38px;
+  padding: 3px;
+  background: var(--field-muted);
+  border-radius: 20px;
+}
+.approval-setting [role='switch'] span::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface, white);
+  transition: transform 0.16s;
+}
+.approval-setting [aria-checked='true'] span {
+  background: var(--field-focus);
+}
+.approval-setting [aria-checked='true'] span::before {
+  transform: translateX(16px);
+}
+@media (forced-colors: active) {
+  .approval-setting [role='switch'] span {
+    outline: 1px solid ButtonText;
+  }
+  .approval-setting [role='switch'] span::before {
+    background: ButtonText;
+  }
+}
 .diagnostic .refresh-log,
 .diagnostic .clear-log,
 .clear-prompt button,

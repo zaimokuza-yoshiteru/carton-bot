@@ -26,6 +26,8 @@ export interface Field {
 export interface Conversation {
   turns: Turn[]
   model: boolean
+  dryRun: boolean
+  approvalRequired: boolean
   busy: boolean
   running?: { traceId: string; question: string }
   capabilities: {
