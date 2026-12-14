@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { catalog, connectors, roleIds, toolsFor, matrixColumns, type Role } from '../src/core/catalog'
-import { flows, scenarioForFlow } from '../src/core/workflows'
-import { plan } from '../src/core/scenarios'
+import { flows, scenarioForFlow } from '../src/simulator/workflows'
+import { plan } from '../src/simulator/scenarios'
 import { active, delay, last, update, type State } from '../src/core/runtime'
 import { demoFrames, pathFor, workload } from '../src/core/traffic'
 

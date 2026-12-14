@@ -1,4 +1,17 @@
 export default {
+  verificationStopped: '校验未通过，后续步骤已停止。打开诊断日志，核对最后一步与预期的差异。',
+  waitExpired: '等待已超时。请先检查目标状态，确认是否仍在执行。',
+  checkBeforeRetry: '需要人工核对。请先查原任务和回执，避免重复执行。',
+
+  chooseRule: '选择自动化流程',
+  checkTrigger: '触发已暂停 · 请核对',
+  triggerChanged:
+    '流程有变更或来自旧版本，已暂停自动触发。请核对步骤和权限，再重新保存触发方式。手动运行会执行当前版本。',
+
+  demoHint: '选择示例并运行，对照预期结果查看轨迹和日志。演练不会发送消息或执行部署。',
+  exampleInput: '模拟输入',
+  expected: '预期结果',
+
   waiting: '等待中',
   path: '已到达的步骤',
   once: '手动启动',

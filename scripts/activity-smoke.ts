@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { z } from 'zod'
 import { defineTool } from '../executor'
+import { AutomationStore } from '../workspace/automation-store'
 import { startWorkspace } from '../workspace/start'
 
 async function smoke() {
@@ -26,6 +27,12 @@ async function smoke() {
       return 'OK'
     }
   })
+  const legacy = new AutomationStore(join(home, 'automation.sqlite'))
+  legacy.save('workspace_check', 'old', {
+    schedule: { kind: 'interval', minutes: 1 },
+    nextAt: Date.now() + 60_000
+  })
+  legacy.close()
   const service = await startWorkspace({
     home,
     port: 0,
@@ -36,6 +43,8 @@ async function smoke() {
       automations: [
         {
           id: 'test_review',
+          // A team label must never give a real operation the one-click example path.
+          demo: true,
           type: 'tool',
           name: action.name,
           title: { en: 'Test review', zh: '审批演练' },
@@ -85,6 +94,11 @@ async function smoke() {
     await button('AI 对话').click()
     await page.getByLabel('输入消息').fill('未提交的草稿')
     await button('自动化').click()
+    await page.locator('.rule-warning').waitFor()
+    await button('设置触发方式').click()
+    assert.equal(await page.locator('dialog select').inputValue(), 'manual')
+    await button('保存').click()
+    await page.locator('.rule-warning').waitFor({ state: 'hidden' })
     const release = page.locator('.rule-list button').filter({ hasText: '工单发布演练' })
     await release.press('Enter')
     await button('设置触发方式').click()
@@ -123,7 +137,7 @@ async function smoke() {
     for (const width of [1360, 1101, 1000, 972, 800, 741, 740, 390, 320]) await fit(width)
     await screenshot('usage-narrow')
     await button('Automation').click()
-    await page.locator('.rule-list button').filter({ hasText: 'Release rehearsal' }).click()
+    await page.getByRole('combobox', { name: 'Choose a flow' }).selectOption('demo_release')
     for (const width of [320, 390, 740, 1000, 1320]) await fit(width)
     await screenshot('automation-dark')
     await button('Ask AI').click()

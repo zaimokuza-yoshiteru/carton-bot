@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ArrowUp, Copy, RefreshCw, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import type { ChatSession } from './assistant'
-import { diagnostics, monitoring, type Diagnostics } from './monitor'
+import { diagnostics, isolatedDemo, monitoring, type Diagnostics } from './monitor'
 import { time } from './panels'
 import { healthStatus } from './core/health'
 import { locale, messages } from './i18n'
@@ -27,7 +27,7 @@ function Sources({ data }: { data: Diagnostics }) {
   return (
     <>
       <p>
-        {tr(data.template ? 'templateOn' : 'templateOff')} · {tr('registry')}{' '}
+        {tr(isolatedDemo ? 'preview' : data.template ? 'templateOn' : 'templateOff')} · {tr('registry')}{' '}
         <code>{data.registryOrigin}</code>
       </p>
       <div className="source-list">
@@ -334,7 +334,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                     {data.limit ? ' / ' + bytes(data.limit) : ''}
                   </strong>
                   <p>
-                    {monitoring ? '~/.carton-bot/logs/' : data.directory}
+                    {isolatedDemo ? tr('temporaryLogs') : monitoring ? '~/.carton-bot/logs/' : data.directory}
                     {monitoring && (
                       <button
                         aria-label={tr('copy')}
@@ -344,7 +344,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                             await navigator.clipboard.writeText(data.directory)
                             setCopied(true)
                           } catch {
-                            setIssue('copyFailed')
+                            setIssue(isolatedDemo ? 'copyTempFailed' : 'copyFailed')
                           }
                         }}
                       >

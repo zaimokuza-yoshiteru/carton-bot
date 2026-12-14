@@ -1,15 +1,32 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ReviewEvent } from './alerts'
 import type { DailyReport } from '../src/core/usage-report'
 import { desktopHost, secureWindow } from './host'
-import { team } from '../workspace/team'
+import { defaultTeam } from '../workspace/settings'
 import { createRuntime, initialState, type Command, type State } from '../src/core/runtime'
-import { startWorkspace } from '../workspace/start'
+import { startDemo, startWorkspace } from '../workspace/start'
 import { defaultHome } from '../local/registry'
 import { readAgents, supervise } from './agents'
+
+const demo = process.argv.includes('--demo')
+if (demo) {
+  // Isolate preferences, session storage and the single instance lock from the everyday dashboard.
+  const profile = mkdtempSync(join(tmpdir(), 'carton-preview-'))
+  app.setPath('userData', profile)
+  app.setPath('sessionData', profile)
+  app.once('quit', () => {
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 2 })
+    } catch {
+      // Some systems retain Chromium cache handles until the process exits.
+    }
+  })
+}
 
 function simulate(win: BrowserWindow, host: ReturnType<typeof desktopHost>) {
   const db = new DatabaseSync(join(app.getPath('userData'), 'carton.sqlite'))
@@ -40,8 +57,8 @@ function simulate(win: BrowserWindow, host: ReturnType<typeof desktopHost>) {
 async function openWindow() {
   if (process.platform === 'win32')
     app.setAppUserModelId(app.isPackaged ? 'CartonBot.Desktop' : process.execPath)
-  const simulator = process.argv.includes('--simulator')
-  const agents = !simulator && process.argv.includes('--agents') ? readAgents(defaultHome) : []
+  const simulator = !demo && process.argv.includes('--simulator')
+  const agents = !demo && !simulator && process.argv.includes('--agents') ? readAgents(defaultHome) : []
   const root = app.getAppPath()
   app.dock?.setIcon(join(root, 'src/avatars/assistant.png'))
   const win = new BrowserWindow({
@@ -63,7 +80,13 @@ async function openWindow() {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   secureWindow(win)
   function attach(page: string, retained?: (id: string) => boolean, daily?: () => DailyReport) {
-    const host = desktopHost(win, page, simulator ? undefined : team.noticeLabels, retained, daily)
+    const host = desktopHost(
+      win,
+      page,
+      simulator || demo ? undefined : defaultTeam().noticeLabels,
+      retained,
+      daily
+    )
     app.on('second-instance', (_event, argv) =>
       argv.includes('--pet') ? void host.showPet() : host.showWorkspace()
     )
@@ -101,10 +124,13 @@ async function openWindow() {
   let forwardReview = (event: ReviewEvent): void => {
     initialReviews.push(event)
   }
-  const server = await startWorkspace({
-    template: process.argv.includes('--template') ? true : undefined,
-    onApproval: (event) => forwardReview(event)
-  })
+  const onApproval = (event: ReviewEvent) => forwardReview(event)
+  const server = demo
+    ? await startDemo(onApproval)
+    : await startWorkspace({
+        template: process.argv.includes('--template') ? true : undefined,
+        onApproval
+      })
   const host: ReturnType<typeof desktopHost> = attach(
     server.url + '/',
     (id) => [...server.monitor.tasks.values()].some((task) => task.id === id),

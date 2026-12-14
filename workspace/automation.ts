@@ -22,7 +22,7 @@ export type AutomationOrigin = Readonly<{
 }>
 export type AutomationDefinition = Pick<
   AutomationRule,
-  'id' | 'title' | 'description' | 'demo' | 'event' | 'eventOnly'
+  'id' | 'title' | 'description' | 'demo' | 'guide' | 'event' | 'eventOnly'
 > & {
   type: 'tool' | 'flow'
   name: string
@@ -52,6 +52,9 @@ const check: AutomationDefinition = {
   }
 }
 const id = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/)
+const text = z.string().max(240).trim().min(1)
+const label = z.strictObject({ zh: text, en: text })
+const guide = z.strictObject({ input: label, expected: label })
 const event = z.strictObject({ source: id, code: z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/) })
 const schedule = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('manual') }),
@@ -59,6 +62,11 @@ const schedule = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('daily'), time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }),
   z.strictObject({ kind: z.literal('event') })
 ])
+const storedSchedule = z.strictObject({
+  schedule,
+  nextAt: z.int().positive().optional(),
+  needsReview: z.literal(true).optional()
+})
 const command = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('list') }),
   z.strictObject({ type: z.literal('configure'), id, schedule }),
@@ -110,9 +118,9 @@ export function validateAutomations(definitions: readonly AutomationDefinition[]
       ids.has(def.id) ||
       (def.eventOnly && !def.event) ||
       !['tool', 'flow'].includes(def.type) ||
-      ![def.title?.zh, def.title?.en, def.description?.zh, def.description?.en].every(
-        (value) => typeof value === 'string' && !!value.trim() && value.length <= 240
-      )
+      !label.safeParse(def.title).success ||
+      !label.safeParse(def.description).success ||
+      (def.guide !== undefined && !guide.safeParse(def.guide).success)
     )
       throw Error('自动化规则名称、标识或目标无效')
     ids.add(def.id)
@@ -137,13 +145,10 @@ export class AutomationService {
     this.db = new AutomationStore(join(options.home, 'automation.sqlite'))
     try {
       for (const definition of [check, ...options.definitions]) {
-        if (!options.executor.hasTarget(definition.type, definition.name)) continue
-        const signature = ruleSignature(definition)
-        const saved = this.db.load(definition.id, signature)
-        const settings =
-          saved && schedule.safeParse(saved.schedule).success
-            ? saved
-            : { schedule: { kind: 'manual' } as const }
+        const target = options.executor.targetSignature(definition.type, definition.name)
+        if (!target) continue
+        const signature = digest([ruleSignature(definition), target])
+        const settings = this.restoreSchedule(definition, signature)
         this.rules.set(definition.id, { definition, signature, settings })
       }
       this.db.prune()
@@ -159,6 +164,22 @@ export class AutomationService {
         this.log('AUTOMATION_TICK_FAILED', undefined, 'error')
       }
     }, 1000).unref()
+  }
+  private restoreSchedule(def: AutomationDefinition, signature: string): Schedule {
+    const saved = this.db.load(def.id)
+    if (!saved) return { schedule: { kind: 'manual' } }
+    const settings = storedSchedule.safeParse(saved.settings).data
+    if (settings) {
+      const { kind } = settings.schedule
+      if (kind === 'manual') return settings
+      const valid = kind === 'event' ? !!def.event : !def.eventOnly && !!settings.nextAt
+      if (valid && saved.signature === signature && !settings.needsReview) return settings
+    }
+    // Persist the stop so even rolling back a plugin cannot silently restore an old grant.
+    const disabled = { schedule: { kind: 'manual' }, needsReview: true } as const
+    this.db.save(def.id, signature, disabled)
+    this.log('AUTOMATION_REVIEW_REQUIRED', undefined, 'warn')
+    return disabled
   }
   private log(code: string, traceId?: string, level: 'info' | 'error' | 'warn' = 'info') {
     try {
@@ -192,6 +213,7 @@ export class AutomationService {
     }
   }
   private finish(run: RunRow, status: AutomationRun['status'], code: string) {
+    this.options.monitor.setTaskTitle(run.traceId, undefined)
     this.db.settle(run, status, code)
     if (this.pending.delete(run.traceId)) this.signal(run.traceId, 0)
     this.log(
@@ -240,6 +262,7 @@ export class AutomationService {
       sessionId: 'automation:' + run.traceId
     }
     const executor = this.options.executor
+    this.options.monitor.setTaskTitle(run.traceId, def.title)
     this.watch(
       run,
       resume
@@ -329,7 +352,9 @@ export class AutomationService {
       wait: event?.wait,
       pending: pending && { id: pending.id, expiresAt: pending.expiresAt, details: pending.details },
       feedback:
-        def?.feedback && this.rules.get(run.id)?.signature === run.signature && run.endedAt !== null
+        def?.feedback &&
+        run.endedAt !== null &&
+        (this.rules.get(run.id)?.signature === run.signature || ruleSignature(def) === run.signature)
           ? status === 'completed' && run.code === 'TOOL_COMPLETED'
             ? 'sent'
             : 'unknown'
@@ -344,6 +369,7 @@ export class AutomationService {
         title: d.title,
         description: d.description,
         demo: d.demo,
+        guide: d.guide,
         eventOnly: d.eventOnly,
         event: d.event,
         ...settings,

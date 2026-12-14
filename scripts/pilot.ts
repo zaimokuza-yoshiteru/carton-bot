@@ -21,6 +21,8 @@ const files = [
   'build/integrations/trigger.js',
   'build/integrations/automation.example.js',
   'docs/automation.md',
+  'docs/examples.md',
+  'docs/demo.png',
   'docs/usage.png',
   'docs/automation.png',
   'integrations/collector.example.ts',

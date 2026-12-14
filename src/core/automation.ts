@@ -27,6 +27,8 @@ export type AutomationRule = {
   description: Label
   event?: { source: string; code: string }
   demo?: boolean
+  guide?: { input: Label; expected: Label }
+  needsReview?: boolean
   eventOnly?: boolean
   schedule: AutomationSchedule
   nextAt?: number

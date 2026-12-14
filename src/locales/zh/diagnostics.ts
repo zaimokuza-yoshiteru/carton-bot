@@ -1,4 +1,8 @@
 export default {
+  preview: '独立演练',
+  temporaryLogs: '临时日志目录，停止服务后清除',
+  copyTempFailed: '复制失败，请检查剪贴板权限。',
+
   info: '信息',
   warn: '警告',
   error: '错误',

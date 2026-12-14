@@ -1,22 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Workflow,
-  ChartNoAxesColumn,
   Languages,
-  MessagesSquare,
   Moon,
   Sun,
   Settings2,
-  Activity,
-  Boxes,
   Check,
-  ChevronDown,
-  ChevronUp,
   CirclePause,
   FlaskConical,
-  History as ClockHistory,
-  LayoutDashboard,
   ListFilter,
   Pause,
   Play,
@@ -27,11 +18,7 @@ import {
 import { cadence, demoFrames, owner, signal, pathFor } from './core/traffic'
 import {
   names,
-  nodeFor,
   translateGroups,
-  roleByNode,
-  roles,
-  stages,
   buildWorkspace,
   defaultGroups,
   installWorkspace,
@@ -40,15 +27,17 @@ import {
 } from './core/catalog'
 import { Crew, ToolMark } from './Crew'
 import { active, last, type State, type Task } from './core/runtime'
-import type { Launch } from './core/scenarios'
+import type { Launch } from './simulator/scenarios'
 import { bridge, demoEntry, setDemoMode, read, save } from './client'
-import { hasAssistant, monitoring, note, groupKey } from './monitor'
+import { hasAssistant, isolatedDemo, monitoring, note, groupKey } from './monitor'
 import { Traces } from './Traces'
 import { Settings } from './Diagnostics'
 import GroupStudio from './GroupStudio'
 import Network from './Network'
+import { Feed, useRevealSelected } from './shell/Feed'
+import { Navigation, DemoBanner, type Page } from './shell/Navigation'
 import { Logo } from './icons'
-import { Badge, Directory, History, Lab, Modal, time } from './panels'
+import { Badge, Directory, History, Lab, Modal } from './panels'
 import './styles.css'
 import './space.css'
 import './ink.css'
@@ -78,198 +67,6 @@ const t = messages(zh, en)
 type Panel = 'settings' | 'lab' | 'history' | 'directory'
 type Replay = { original: Task; index: number; playing: boolean }
 
-function useRevealSelected(selected: ReadonlySet<string>) {
-  const scroll = useRef<HTMLDivElement>(null)
-  const first = selected.values().next().value
-  useEffect(() => {
-    const panel = scroll.current
-    if (!panel || !first) return
-    const row = panel.querySelector<HTMLElement>(`[data-task="${CSS.escape(first)}"]`)
-    if (!row) return
-    if (row.offsetTop < panel.scrollTop) panel.scrollTop = row.offsetTop
-    else if (row.offsetTop + row.offsetHeight > panel.scrollTop + panel.clientHeight)
-      panel.scrollTop = row.offsetTop + row.offsetHeight - panel.clientHeight
-  }, [first])
-  return scroll
-}
-
-function Tracks({
-  tasks,
-  selected,
-  focus
-}: {
-  tasks: Task[]
-  selected: ReadonlySet<string>
-  focus: (id: string) => void
-}) {
-  const visible = tasks.filter((item) => active(item) || selected.has(item.id))
-  const scroll = useRevealSelected(selected)
-  return (
-    <div className="tracks">
-      <div className="track-heading">
-        <span>{t('task')}</span>
-        {stages.map((stage, index) => (
-          <span key={stage} title={stage} data-stage={index + 1}>
-            {stage}
-          </span>
-        ))}
-        <span>{t('currentStep')}</span>
-      </div>
-      <div className="track-list" ref={scroll}>
-        {visible.map((item) => {
-          const event = last(item)
-          const current = item.steps[event.index].stage
-          const reached = new Map(
-            item.events.map((trace) => [item.steps[trace.index].stage, roleByNode.get(nodeFor(trace))])
-          )
-          const path = new Set(item.steps.map((step) => step.stage))
-          return (
-            <button
-              key={item.id}
-              data-task={item.id}
-              aria-pressed={selected.has(item.id)}
-              className={'track ' + (selected.has(item.id) ? 'chosen ' : '') + event.status}
-              style={{ '--tone': signal(item) } as React.CSSProperties}
-              onClick={() => focus(item.id)}
-            >
-              <code>
-                <i />
-                {item.id}
-              </code>
-              {stages.map((stage, index) => (
-                <span
-                  key={stage}
-                  title={stage}
-                  style={
-                    index === current
-                      ? undefined
-                      : ({ '--active': roles[reached.get(index)!]?.tone ?? '#858277' } as React.CSSProperties)
-                  }
-                  className={
-                    index === current
-                      ? 'here'
-                      : reached.has(index)
-                        ? 'visited'
-                        : path.has(index)
-                          ? 'future'
-                          : 'skip'
-                  }
-                >
-                  <b />
-                </span>
-              ))}
-              <strong>{event.title}</strong>
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function Feed({
-  tasks,
-  selected,
-  focus,
-  replay
-}: {
-  tasks: Task[]
-  selected: ReadonlySet<string>
-  focus: (id: string) => void
-  replay: boolean
-}) {
-  const [folded, setFolded] = useState(false)
-  const [logs, setLogs] = useState(false)
-  const [onlySelected, setOnlySelected] = useState(false)
-  useEffect(() => {
-    if (!selected.size) setOnlySelected(false)
-  }, [selected.size])
-  const filtering = onlySelected && !replay && selected.size > 0
-  const filtered = filtering ? tasks.filter((item) => selected.has(item.id)) : tasks
-  const totalEvents = filtered.reduce((count, item) => count + item.events.length, 0)
-  const events =
-    !folded && (logs || replay)
-      ? filtered
-          .flatMap((item) => item.events)
-          .sort((before, after) => after.timestamp - before.timestamp || after.sequence - before.sequence)
-          .slice(0, 100)
-      : []
-  return (
-    <section className={'feed ' + (folded ? 'folded' : '')}>
-      <div className="row">
-        <div className="feed-nav">
-          {!replay && (
-            <button
-              aria-pressed={!logs}
-              onClick={() => {
-                setLogs(false)
-                setFolded(false)
-              }}
-            >
-              <Activity />
-              {t('tracks')}
-              <span>{tasks.filter((task) => active(task) || selected.has(task.id)).length}</span>
-            </button>
-          )}
-          <button
-            aria-pressed={logs || replay}
-            onClick={() => {
-              setLogs(true)
-              setFolded(false)
-            }}
-          >
-            {replay ? t('pastEvents') : t('liveEvents')}
-            <span>{totalEvents}</span>
-          </button>
-        </div>
-        <div className="inline">
-          {!replay && logs && (
-            <button
-              className="filter"
-              disabled={!selected.size}
-              title={selected.size ? t('selectedOnly') : t('pickFirst')}
-              onClick={() => setOnlySelected(!filtering)}
-              aria-pressed={filtering}
-            >
-              <ListFilter />
-              {filtering ? t('picked', { count: selected.size }) : t('allTasks')}
-            </button>
-          )}
-          <button
-            className="square"
-            aria-label={folded ? t('expand') : t('collapse')}
-            onClick={() => setFolded(!folded)}
-          >
-            {folded ? <ChevronUp /> : <ChevronDown />}
-          </button>
-        </div>
-      </div>
-      {!folded && !logs && !replay && <Tracks tasks={tasks} selected={selected} focus={focus} />}
-      {!folded && (logs || replay) && (
-        <div className="logs">
-          {events.map((event) => (
-            <button
-              key={event.eventId}
-              disabled={replay}
-              aria-pressed={selected.has(event.taskId)}
-              title={event.summary}
-              onClick={() => focus(event.taskId)}
-              style={
-                { '--tone': roles[roleByNode.get(nodeFor(event))!]?.tone ?? '#56514e' } as React.CSSProperties
-              }
-            >
-              <time>{time(event.timestamp)}</time>
-              <span className={'log-source ' + event.status}>{names.get(event.nodeId)}</span>
-              <span className="log-text">{event.summary}</span>
-              <code>{event.taskId}</code>
-            </button>
-          ))}
-        </div>
-      )}
-    </section>
-  )
-}
-
 function App({ initial }: { initial: State }) {
   const [groups, setGroups] = useState(() => {
     try {
@@ -285,7 +82,7 @@ function App({ initial }: { initial: State }) {
       return fallback.groups
     }
   })
-  const [page, setPage] = useState<'workspace' | 'chat' | 'automation' | 'usage'>('workspace')
+  const [page, setPage] = useState<Page>('workspace')
   const chat = page === 'chat'
   const [selectedRule, selectRule] = useState('')
   const [draft, setDraft] = useState('')
@@ -474,63 +271,25 @@ function App({ initial }: { initial: State }) {
           <Logo />
           Carton Bot
         </div>
-        <nav>
-          <button
-            className={!replay && page === 'workspace' ? 'active' : ''}
-            aria-current={!replay && page === 'workspace' ? 'page' : undefined}
-            onClick={() => {
-              navigate('workspace')
-            }}
-          >
-            <LayoutDashboard />
-            {t('workspace')}
-          </button>
-          {hasAssistant && (
-            <button
-              className={chat ? 'active' : ''}
-              aria-current={chat ? 'page' : undefined}
-              onClick={() => {
-                navigate('chat')
-              }}
-            >
-              <MessagesSquare />
-              {t('chat')}
-            </button>
-          )}
-          {chatLanding && (
-            <button
-              className={page === 'automation' ? 'active' : ''}
-              aria-current={page === 'automation' ? 'page' : undefined}
-              onClick={() => navigate('automation')}
-            >
-              <Workflow />
-              {t('automation')}
-            </button>
-          )}
-          <button disabled={demo} className={replay ? 'active' : ''} onClick={() => setPanel('history')}>
-            <ClockHistory />
-            {t('history')}
-          </button>
-          {monitoring && (
-            <button
-              className={page === 'usage' ? 'active' : ''}
-              aria-current={page === 'usage' ? 'page' : undefined}
-              onClick={() => navigate('usage')}
-            >
-              <ChartNoAxesColumn />
-              {t('usage')}
-            </button>
-          )}
-          <button onClick={() => open('view:matrix')}>
-            <Boxes />
-            {t('tools')}
-          </button>
-        </nav>
+        <Navigation
+          page={page}
+          replay={!!replay}
+          simulation={demo}
+          navigate={navigate}
+          history={() => setPanel('history')}
+          directory={() => open('view:matrix')}
+        />
         <div className="right">
           {monitoring ? (
             <span className={'monitor-state' + (offline ? ' offline' : '')}>
               <i />
-              {offline ? t('offline') : hasAssistant && chatLanding ? t('local') : t('monitor')}
+              {offline
+                ? t('offline')
+                : isolatedDemo
+                  ? t('preview')
+                  : hasAssistant && chatLanding
+                    ? t('local')
+                    : t('monitor')}
             </span>
           ) : (
             <>
@@ -593,6 +352,9 @@ function App({ initial }: { initial: State }) {
           </button>
         </div>
       </header>
+      {isolatedDemo && chatLanding && page === 'workspace' && !replay && (
+        <DemoBanner open={() => navigate('automation')} />
+      )}
       {languageIssue && <div role="alert">{t('languageConflict')}</div>}
       {offline && <div role="alert">{t('disconnected')}</div>}
       {lost && <div role="alert">{t('noStorage')}</div>}
@@ -697,7 +459,9 @@ function App({ initial }: { initial: State }) {
                 )}
               </div>
               <div className="tasklist" ref={scroll}>
-                {!replay && !visible.length && <p>{tasks.length ? t('noOpen') : t('awaiting')}</p>}
+                {!replay && !visible.length && (
+                  <p>{tasks.length ? t('noOpen') : isolatedDemo ? t('demoQueueHint') : t('awaiting')}</p>
+                )}
                 {(replay ? tasks : visible).map((item) => (
                   <button
                     key={item.id}
@@ -727,7 +491,20 @@ function App({ initial }: { initial: State }) {
                 ))}
               </div>
             </section>
-            {!tasks.length ? (
+            {!tasks.length && isolatedDemo && chatLanding ? (
+              <section className="idle-detail demo-steps">
+                <h3>{t('demoSteps')}</h3>
+                <ol>
+                  {(['demoPick', 'demoTrace', 'demoInspect'] as const).map((key) => (
+                    <li key={key}>{t(key)}</li>
+                  ))}
+                </ol>
+                <button onClick={() => navigate('automation')}>
+                  <FlaskConical />
+                  {t('demoChoose')}
+                </button>
+              </section>
+            ) : !tasks.length ? (
               <section className="idle-detail">
                 <h3>{t('first')}</h3>
                 <p>{t('polls')}</p>

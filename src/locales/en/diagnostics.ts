@@ -1,4 +1,8 @@
 export default {
+  preview: 'Isolated demo',
+  temporaryLogs: 'Temporary logs, cleared on service shutdown',
+  copyTempFailed: 'Copy failed. Check clipboard access.',
+
   info: 'Info',
   warn: 'Warning',
   error: 'Error',

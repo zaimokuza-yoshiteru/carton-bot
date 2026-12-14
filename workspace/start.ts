@@ -1,10 +1,11 @@
 import type { Locale } from '../src/i18n'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { Executor } from '../executor'
 import { Definitions } from '../executor/definitions'
-import { personalSettings, saveApproval, team, type WorkspacePlugin } from './team'
+import { personalSettings, saveApproval, defaultTeam, type WorkspacePlugin } from './settings'
 import {
   defaultHome,
   isWorkspaceToolId,
@@ -28,14 +29,15 @@ export type WorkspaceOptions = RegistryOptions & {
 }
 
 function compose(
-  { home = defaultHome, plugin = team, model, onApproval, ...options }: WorkspaceOptions,
+  { home = defaultHome, plugin = defaultTeam(), model, onApproval, ...options }: WorkspaceOptions,
   getMonitor: () => Monitor,
-  language: () => Locale = () => 'zh'
+  language: () => Locale = () => 'zh',
+  isolatedDemo = false
 ) {
   const settings = personalSettings(home)
   const builtins = workspaceTools(getMonitor, language)
   const demo =
-    (options.template ?? templateEnabled(process.env.CARTON_TEMPLATE))
+    isolatedDemo || (options.template ?? templateEnabled(process.env.CARTON_TEMPLATE))
       ? demoAutomation(getMonitor)
       : undefined
   const additions = [...(plugin.tools ?? []), ...(demo?.tools ?? [])]
@@ -57,7 +59,12 @@ function compose(
     options,
     executor,
     onApproval,
-    definitions: [...(plugin.automations ?? []), ...(demo?.automations ?? [])],
+    // Only bundled simulations can use the one-click demo path. Extension metadata
+    // cannot waive the regular manual-run prompt or label a live flow as a sample.
+    definitions: [
+      ...(plugin.automations ?? []).map(({ demo: _demo, guide: _guide, ...rule }) => rule),
+      ...(demo?.automations ?? [])
+    ],
     registry: plugin.registry,
     selected: selectModel(model, adapter),
     approvalRequired: settings.approvalRequired ?? false
@@ -79,7 +86,28 @@ export function checkWorkspace(input: WorkspaceOptions = {}) {
   return loadRegistry({ home, ...options }, withChat(definitions.registry()), registry)
 }
 
-export async function startWorkspace(input: WorkspaceOptions = {}) {
+export function startWorkspace(input: WorkspaceOptions = {}) {
+  return launch(input, false)
+}
+
+// Only this factory can mark a page as isolated. The template flag alone still composes real plugins.
+export async function startDemo(onApproval?: WorkspaceOptions['onApproval']) {
+  const home = mkdtempSync(join(tmpdir(), 'carton-demo-'))
+  const cleanup = () => rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+  try {
+    const app = await launch(
+      { home, port: 0, config: null, template: false, plugin: {}, model: null, onApproval },
+      true
+    )
+    let closing: Promise<void> | undefined
+    return { ...app, demoId: basename(home), close: () => (closing ??= app.close().finally(cleanup)) }
+  } catch (error) {
+    cleanup()
+    throw error
+  }
+}
+
+async function launch(input: WorkspaceOptions, demo: boolean) {
   let monitor: Monitor
   let assistant: Assistant
   let automation: AutomationService
@@ -94,7 +122,7 @@ export async function startWorkspace(input: WorkspaceOptions = {}) {
     registry,
     selected,
     approvalRequired
-  } = compose(input, () => monitor, language)
+  } = compose(input, () => monitor, language, demo)
   mkdirSync(home, { recursive: true, mode: 0o700 })
   // A model may still be planning when a second window changes the preference.
   // Capture the policy at submission, before any asynchronous planning starts.
@@ -124,7 +152,7 @@ export async function startWorkspace(input: WorkspaceOptions = {}) {
     assistant?.stop()
     automation?.close()
     try {
-      await Promise.all([executor.close(), selected?.drain?.()])
+      await Promise.all([demo ? executor.drain() : executor.close(), selected?.drain?.()])
     } finally {
       submitted.disable()
     }
@@ -135,6 +163,7 @@ export async function startWorkspace(input: WorkspaceOptions = {}) {
       home,
       ...options,
       extension: {
+        demo,
         registry: withChat(executor.registry()),
         teamRegistry: registry,
         attach(service) {
@@ -166,10 +195,18 @@ export async function startWorkspace(input: WorkspaceOptions = {}) {
 }
 
 if (require.main === module) {
-  startWorkspace({ template: process.argv.includes('--template') ? true : undefined })
+  const ready = process.argv.includes('--demo')
+    ? startDemo()
+    : startWorkspace({ template: process.argv.includes('--template') ? true : undefined })
+  ready
     .then((app) => {
       console.log('Carton Bot · 本机监控  ' + app.url + '/')
       console.log('注册表  ' + app.monitor.options.registryOrigin)
+      if ('demoId' in app && process.stdout.isTTY) {
+        console.log(
+          '临时演练 · 退出时清除记录。事件示例参数  --demo ' + new URL(app.url).port + ' ' + app.demoId
+        )
+      }
       if (process.stdout.isTTY) console.log('打开本次对话入口（仅本人使用，请勿分享）  ' + app.launchUrl)
       else console.log('非交互式终端仅展示监控地址。请在交互终端或桌面端打开对话。')
       process.once('SIGINT', app.close)

@@ -23,6 +23,13 @@ npm test
 | 上报与诊断     | [事件协议](events.md)、[监控实现](../local/monitor.ts)、[日志实现](../local/journal.ts)              | 去重、容量、字段白名单和日志轮转                                             |
 | 桌面生命周期   | [桌面入口](../desktop/main.ts)、[托管说明](desktop-agents.md)                                        | 模拟模式、正常退出、异常重启和子进程清理                                     |
 
+### 哪部分可以替换
+
+- 在 `team/index.ts` 组合自己审核过的插件。普通宿主按需加载这个入口。`workspace/settings.ts` 负责用户配置和插件类型，`workspace/team.ts` 保留已有导入路径。不要在模块被导入时登录、创建计时器或发请求。
+- [演练目录](../examples/index.ts)仅装配内置只读工具。[查询演练](../examples/inquiries.ts)共享检查步骤，渠道只决定如何定位输入和组织输出。[发布模板](../examples/automation-release.ts)可以按需替换，注册前不执行。不要在调度器里判断工具名，也不要把审核过的样例标识当成用户授权。宿主会忽略插件自行声明的 `demo` 和 `guide`。
+- [自动化服务](../workspace/automation.ts)负责触发、防重和恢复。[执行器](../executor/index.ts)负责决定能否执行。替换流程前保留原事件映射与去重记录，更改行为时递增 `version`。先用相同输入跑两版只读测试，再停掉旧触发、核实未完成任务、重启并重新启用。不要让两版同时交付。
+- [模拟器](../src/simulator/connectors.ts)的展示配置和静态流程与已注册能力分开。网页只根据宿主目录和状态显示工作网络。[布局](../src/network/layout.ts)与缩放、选择交互分开，[导航](../src/shell/Navigation.tsx)和[任务轨道](../src/shell/Feed.tsx)各自维护。自动化的[读取和提交](../src/automation/useAutomation.ts)、[规则选择](../src/automation/RulePicker.tsx)、[触发表单](../src/automation/TriggerForm.tsx)与[运行详情](../src/automation/RunDetails.tsx)分开验证。
+
 ### 一条请求经过哪些模块
 
 在对话里输入 `/workspace_check`。规划器根据能力目录解析流程名，执行器校验参数并按顺序调用 `source_status` 和 `recent_failures`。监控服务接收同一 `traceId` 的步骤，工作台将它们显示为一条轨迹。即使查询找到了告警，这次查询本身仍可能执行成功。
@@ -31,17 +38,18 @@ npm test
 
 ## 验证清单
 
-| 命令                                                | 作用                                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------------------ |
-| `npm run dev`                                       | 启动界面开发服务器，使用模拟数据                                         |
-| `npm run check`                                     | 检查界面类型并编译服务、桌面端、脚本和测试                               |
-| `npm test`                                          | 完整构建后运行 Node 测试，覆盖协议、模拟器、模型适配器、执行器与桌面托管 |
-| `npm run test:ui`                                   | 在构建后用 Chrome 检查对话、确认、主题、多选、日志和窄窗口               |
-| `npm run test:load`                                 | 在构建后用临时目录测试轮询和批量事件，参见[容量说明](limits.md)          |
-| `npm run check:workspace`                           | 预检完整工作台的注册表、工具和设置，见[源码共享](source.md)              |
-| `node build/scripts/desktop-smoke.js`               | 安装 Electron 并构建后验证模拟器与团队模型的桌面入口                     |
-| `npm run check:tools -- integrations/registry.json` | 校验公开注册表示例                                                       |
-| `npm run format:check`                              | 检查格式，必要时用 Prettier 格式化本次改动的文件                         |
+| 命令                                                | 作用                                                                                     |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `npm run demo`                                      | 独立演练，按[四条演练](examples.md)检查成功、受阻、等待和慢查询                          |
+| `npm run dev`                                       | 启动界面开发服务器，使用模拟数据                                                         |
+| `npm run check`                                     | 检查界面类型并编译服务、桌面端、脚本和测试                                               |
+| `npm test`                                          | 完整构建后运行 Node 测试，覆盖协议、模拟器、模型适配器、执行器与桌面托管                 |
+| `npm run test:ui`                                   | 在构建后用 Chrome 检查对话、确认、主题、多选、日志、窄窗口、计划升级、独立演练和事件重投 |
+| `npm run test:load`                                 | 在构建后用临时目录测试轮询和批量事件，参见[容量说明](limits.md)                          |
+| `npm run check:workspace`                           | 预检完整工作台的注册表、工具和设置，见[源码共享](source.md)                              |
+| `node build/scripts/desktop-smoke.js`               | 安装 Electron 并构建后验证模拟器与团队模型的桌面入口                                     |
+| `npm run check:tools -- integrations/registry.json` | 校验公开注册表示例                                                                       |
+| `npm run format:check`                              | 检查格式，必要时用 Prettier 格式化本次改动的文件                                         |
 
 ### Windows 持续集成
 

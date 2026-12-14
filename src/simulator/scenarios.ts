@@ -1,5 +1,5 @@
-import { catalog, stages } from './catalog'
-import { flows, type FlowStep, type Workflow } from './workflows'
+import { catalog, stages } from '../core/catalog'
+import { flows, type FlowStep, type Workflow } from '../simulator/workflows'
 
 export type Step = FlowStep & {
   fault?: 'conflict' | 'timeout' | 'offline' | 'delivery'

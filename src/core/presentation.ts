@@ -2,7 +2,7 @@ import zh from '../locales/zh/core'
 import en from '../locales/en/core'
 import { locale } from '../i18n'
 import { actionTitles, names } from './catalog'
-import { exampleText } from './examples'
+import { exampleText } from '../simulator/examples'
 import { focusStep } from './focus'
 import type { Task } from './runtime'
 
@@ -14,7 +14,7 @@ export function displayTask(task: Task): Task {
     const tool = focus && names.get(focus.op.split('.')[0])
     return {
       ...task,
-      name: focus && tool ? tool + ' · ' + focus.title : task.name,
+      name: task.taskTitle?.[locale()] ?? (focus && tool ? tool + ' · ' + focus.title : task.name),
       steps,
       events: task.events.map((event) =>
         event.summary === zh.stale

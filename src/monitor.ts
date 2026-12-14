@@ -6,6 +6,7 @@ import type { Bridge, State, Task } from './core/runtime'
 
 const t = messages(zh, en)
 export const monitoring = !!document.querySelector('meta[name="carton-monitor"]')
+export const isolatedDemo = !!document.querySelector('meta[name="carton-demo"]')
 export let groupKey = 'groups.v1'
 export const hasAssistant = !!document.querySelector('meta[name="carton-assistant"]')
 export let templateEnabled = !monitoring
@@ -178,7 +179,7 @@ export function monitorBridge(): Bridge {
             new TextEncoder().encode(JSON.stringify(catalog))
           )
           groupKey =
-            'monitor.groups.v2.' +
+            (isolatedDemo ? 'demo.groups.v2.' : 'monitor.groups.v2.') +
             Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
         }
         const known = new Map(state.tasks.map((task) => [task.id, task]))

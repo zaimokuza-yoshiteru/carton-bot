@@ -5,6 +5,7 @@ import type { AutomationRun, AutomationSchedule } from '../src/core/automation'
 export type Schedule = {
   schedule: AutomationSchedule
   nextAt?: number
+  needsReview?: true
 }
 
 export type RunRow = Pick<
@@ -48,11 +49,16 @@ export class AutomationStore {
     }
   }
 
-  load(id: string, signature: string): Schedule | undefined {
-    const saved = this.db
-      .prepare('SELECT schedule FROM schedules WHERE id=? AND signature=?')
-      .get(id, signature)
-    return saved && JSON.parse(String(saved.schedule))
+  load(id: string): { signature: string; settings: unknown } | undefined {
+    const saved = this.db.prepare('SELECT signature,schedule FROM schedules WHERE id=?').get(id)
+    if (!saved) return
+    let settings: unknown
+    try {
+      settings = JSON.parse(String(saved.schedule))
+    } catch {
+      // A malformed schedule needs review, but must not stop unrelated rules from loading.
+    }
+    return { signature: String(saved.signature), settings }
   }
   save(id: string, signature: string, schedule: Schedule) {
     this.db

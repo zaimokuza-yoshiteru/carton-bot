@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { delay, initialState, last, update, type State } from '../src/core/runtime'
 import { makeCatalog, connectors } from '../src/core/catalog'
-import { scenarios, type Scenario } from '../src/core/scenarios'
+import { scenarios, type Scenario } from '../src/simulator/scenarios'
 
 function simulation(scenario: Scenario) {
   let now = 0

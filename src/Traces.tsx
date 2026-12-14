@@ -13,7 +13,7 @@ import {
 import { bridge } from './client'
 import { names, nodeFor, roleByNode, roles } from './core/catalog'
 import { last, type Task } from './core/runtime'
-import { repo, revision } from './core/scenarios'
+import { repo, revision } from './simulator/scenarios'
 import { signal } from './core/traffic'
 import { hasAssistant, monitoring } from './monitor'
 import { Badge, time, waitLabel } from './panels'

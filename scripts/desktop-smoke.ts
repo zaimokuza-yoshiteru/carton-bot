@@ -211,6 +211,32 @@ async function checkPetStartup(app: string, home: string) {
   }
 }
 
+async function checkDemo(app: string, home: string) {
+  mkdirSync(home)
+  // Even evaluating these modules or settings would abort launch.
+  writeFileSync(join(app, 'build/team/index.js'), "throw Error('UNEXPECTED_TEAM_IMPORT')")
+  const desktop = await _electron.launch({
+    cwd: app,
+    args: [app, '--demo', '--agents', '--template', '--user-data-dir=' + join(home, 'profile')],
+    env: {
+      ...isolatedEnvironment(home),
+      CARTON_REGISTRY: join(home, 'missing.json'),
+      CARTON_AI_URL: 'invalid'
+    },
+    timeout: 30_000
+  })
+  try {
+    const page = await desktop.firstWindow({ timeout: 20_000 })
+    await page.locator('.demo-banner button').click({ timeout: 10_000 })
+    await page.locator('.flow-guide').waitFor({ timeout: 10_000 })
+    assert.equal(await page.locator('.rule-list em').count(), 4)
+    assert(!existsSync(join(home, '.carton-bot')))
+    console.log('Isolated desktop demo skips team modules, personal settings and managed agents')
+  } finally {
+    await desktop.close()
+  }
+}
+
 async function main() {
   const directory = mkdtempSync(join(tmpdir(), 'carton-smoke-'))
   try {
@@ -219,6 +245,7 @@ async function main() {
     await checkDesktop(app, join(directory, 'simulator'), true)
     await checkDesktop(app, join(directory, 'workspace'), false)
     await checkPetStartup(app, join(directory, 'companion'))
+    await checkDemo(app, join(directory, 'demo'))
   } finally {
     rmSync(directory, { force: true, recursive: true, maxRetries: 5 })
   }

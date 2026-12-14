@@ -8,7 +8,12 @@ import { z } from 'zod'
 import { Executor, defineTool, defineFlow, type ExecutorOptions } from '../executor'
 import { Journal } from '../local/journal'
 import { Monitor, parseRegistry } from '../local/monitor'
-import { AutomationService, nextAt, type AutomationDefinition } from '../workspace/automation'
+import {
+  AutomationService,
+  nextAt,
+  validateAutomations,
+  type AutomationDefinition
+} from '../workspace/automation'
 import { demoAutomation } from '../workspace/demo-automation'
 import { defineReleaseAutomation, type ReleaseAdapter } from '../workspace/automation-release'
 import { AutomationStore } from '../workspace/automation-store'
@@ -137,6 +142,96 @@ test('按已启用来源、固定码、流转 ID 去重，跨重启可读取同�
   b.close()
   const c = create(options, [{ ...definition, version: 'new' }])
   assert.equal(c.service.handle(list).rules[0].schedule.kind, 'manual')
+})
+
+test('演练说明只接受双语短文本，修改说明不改变已启用规则', (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const first = create(options)
+  first.service.handle(enable)
+  first.close()
+  const guide = {
+    input: { zh: '虚构事件', en: 'Sample event' },
+    expected: { zh: '检查通过', en: 'Checks passed' }
+  }
+  const second = create(options, [{ ...definition, guide }])
+  const rule = second.service.handle(list).rules[0]
+  assert.deepEqual(rule.guide, guide)
+  assert.equal(rule.schedule.kind, 'event')
+  assert(!rule.needsReview)
+  for (const en of ['  ', 'x'.repeat(241)]) {
+    const invalid = { ...guide, expected: { ...guide.expected, en } }
+    assert.throws(() => validateAutomations([{ ...definition, guide: invalid }]))
+  }
+})
+
+test('同名能力从只读变为可写时停用旧计划，重新保存后仍沿用事件去重记录', async (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const first = create(options)
+  first.service.handle(enable)
+  const { traceId } = first.service.handle(trigger).receipt!
+  await until(() => !!first.service.handle(list).runs[0].endedAt)
+  first.close()
+
+  let writes = 0
+  const replacement: ExecutorOptions = {
+    tools: [
+      defineTool({
+        ...schema,
+        name: 'status',
+        level: 'write',
+        confirm: () => ['确认'],
+        handler: () => {
+          writes++
+          return 'ok'
+        }
+      })
+    ],
+    levels: ['write'],
+    approvalRequired: false
+  }
+  const next = create(replacement)
+  const snapshot = next.service.handle(list)
+  assert.equal(snapshot.rules[0].schedule.kind, 'manual')
+  assert.equal(snapshot.rules[0].needsReview, true)
+  assert.equal(snapshot.runs[0].status, 'completed')
+  assert(next.monitor.journal.recent.some((row) => row.code === 'AUTOMATION_REVIEW_REQUIRED'))
+  assert.throws(() => next.service.handle(trigger), /TRIGGER_DISABLED/)
+  next.close()
+  const rollback = create(options)
+  assert.equal(rollback.service.handle(list).rules[0].needsReview, true)
+  assert.throws(() => rollback.service.handle(trigger), /TRIGGER_DISABLED/)
+  rollback.close()
+  const reviewed = create(replacement)
+  assert(!reviewed.service.handle(enable).rules[0].needsReview)
+  const receipt = reviewed.service.handle(trigger).receipt!
+  assert(receipt.duplicate)
+  assert.equal(receipt.traceId, traceId)
+  assert.equal(writes, 0)
+  reviewed.service.handle({ ...trigger, eventId: 'new_reference' })
+  await until(() => !reviewed.service.handle(list).rules[0].active)
+  assert.equal(writes, 1)
+})
+
+test('旧版未绑定目标的定时配置不能自动执行，确认仅手动后不再提示', (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'unexpected')] }
+  const first = create(options)
+  first.close()
+  const db = new AutomationStore(join(first.home, 'automation.sqlite'))
+  const due = Date.now() + 60_000
+  db.save(definition.id, 'old', { schedule: { kind: 'interval', minutes: 1 }, nextAt: due })
+  db.close()
+  const second = create(options)
+  second.service.tick(due)
+  const snapshot = second.service.handle(list)
+  assert.equal(snapshot.runs.length, 0)
+  assert.equal(snapshot.rules[0].needsReview, true)
+  assert.equal(snapshot.rules[0].nextAt, undefined)
+  second.service.handle({ ...enable, schedule: { kind: 'manual' } })
+  second.close()
+  assert(!create(options).service.handle(list).rules[0].needsReview)
 })
 
 test('间隔和本地每日调度不并发、不补跑过期槽位，手动模式会取消后续计划', async (t) => {

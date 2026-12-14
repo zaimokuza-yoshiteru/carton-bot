@@ -4,26 +4,23 @@
 
 ## 先跑一次演练
 
-完成[源码构建](../README.md)后，停止已运行的工作台，打开第一个终端。
+完成[源码构建](../README.md)后，在交互式终端运行 `node build/workspace/start.js --demo`，用终端提示的授权入口进入「自动化」。每次启动都会创建独立目录和随机端口。详见[四条完整演练](examples.md)。
+
+1. 选「工单发布演练 → 运行示例」。虚构工单 DEMO-42 经历构建、SIT 检查、等待放行、UAT 检查和模拟回执。约 8 秒后，核对本次运行的 1,280 tokens、0.25 ACU 和 12.5 Credits。
+2. 选「工作台巡检 → 设置触发方式」，选择固定间隔，保存 1 分钟。看到一次自动运行后改回「仅手动」。
+3. 选「工单发布演练 → 设置触发方式 → 事件触发」，保存后在第二个终端进入同一项目。将下方的 `--demo` 和后两个值整段换为服务终端打印的「事件示例参数」。连续执行两次，事件 ID 保持一致。
 
 ```sh
-node build/workspace/start.js --template
+node build/integrations/automation.example.js demo-42 --demo 54321 carton-demo-a1B2c3
 ```
 
-从终端提示的授权入口进入「自动化」。请保管好这个链接。
+第一次应收到 `duplicate: false` 和随机 `traceId`。第二次返回原任务当前状态和 `duplicate: true`。结束后停用事件触发。请勿省略参数，省略后示例客户端会找个人工作台。
 
-1. 选「工单发布演练 → 运行示例」。虚构工单 DEMO-42 会经历构建、SIT 检查、等待放行、UAT 检查和回执。约 8 秒后查看轨迹与用量。所有步骤都在本机模拟，回执和用量都是示例数据。
-2. 运行「诊断日志示例」，从运行记录打开「诊断日志」，核对 `DEMO_SLOW_LOOKUP` 和本次任务编号。
-3. 选「工作台巡检 → 设置触发方式」，选择固定间隔，保存 1 分钟。看到一次自动运行后改回「仅手动」。
-4. 选「工单发布演练 → 设置触发方式 → 事件触发」，保存后在第二个终端连续执行两次同一命令。
-
-```sh
-node build/integrations/automation.example.js demo-42
-```
-
-第一次收到 `duplicate: false` 和随机 `traceId`。第二次返回同一条运行的当前状态和 `duplicate: true`。如果这个 ID 以前用过，可换一个新 ID 开始**另一次演练**。等待时重启服务并沿用 `--template`，再次提交原 ID 仍应找到同一条运行。结束后停用事件触发。
+要验证跨重启恢复，需要在专用测试用户下用 `--template` 联调，保留同一工作目录。该模式使用个人配置和账本。启用示例事件后，客户端使用 `node build/integrations/automation.example.js demo-42`。等待期间正常停止并重启原服务，再次提交原 ID，应能查到同一条运行。
 
 ## 设置触发方式
+
+**从旧版本升级时，请核对「自动化」里的暂停提示。** 已启用的计划若缺少执行目标签名，或目标版本、权限、步骤等声明发生变化，会暂停自动触发并记录 `AUTOMATION_REVIEW_REQUIRED`。请先核对目标及操作权限，再重新选择并保存触发方式。选择「仅手动」或「已停用」并保存可维持停用。历史记录和已接收事件的防重信息保留。手动运行会调用当前版本。
 
 每个规则同一时间只启用一种自动触发方式，未配置时不自动运行。普通规则随时可以手动运行一次。专用发布规则仅允许停用或接收事件。
 
@@ -111,7 +108,7 @@ const check: AutomationDefinition = {
 
 ## 接入真实发布
 
-源码中的 `workspace/automation-release.ts` 提供 `defineReleaseAutomation` 和 `ReleaseAdapter`。模板封装流程、权限和等待，具体服务调用由团队实现。建议从只读跟踪开始。以下示例假设已在 `team/release-adapter.ts` 实现并审核 `resolve`、`state`、`gate`，凭据由当前用户提供。
+源码中的 `examples/automation-release.ts` 提供 `defineReleaseAutomation` 和 `ReleaseAdapter`。原 `workspace/automation-release.ts` 继续导出这两个接口。模板封装流程、权限和等待，具体服务调用由团队实现。建议从只读跟踪开始。以下示例假设已在 `team/release-adapter.ts` 实现并审核 `resolve`、`state`、`gate`，凭据由当前用户提供。
 
 ```ts
 import type { WorkspacePlugin } from '../workspace/team'

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { ChevronRight, Folder, Layers, Search, X } from 'lucide-react'
 import { Crew, ToolMark } from './Crew'
-import { roles, toolCount, type Connector, type Role } from './core/catalog'
+import { roles, toolCount, type Role } from './core/catalog'
 import { last, type Task } from './core/runtime'
 import { cell, toolPoint, type KitBox, type Toolkit } from './core/toolkits'
+import type { Stack } from './network/layout'
 import { messages } from './i18n'
 import zh from './locales/zh/network'
 import en from './locales/en/network'
@@ -136,7 +137,7 @@ export function KitMenu({
   )
 }
 
-export type Stack = { front: Connector; kits: Toolkit[]; count: number }
+export type { Stack }
 
 export function StackLabel({ stack, label }: { stack: Stack; label: string }) {
   return (

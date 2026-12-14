@@ -20,12 +20,22 @@ _图为「AI 对话」页。连接模型后，输入框下方显示「模型对�
 
 ```sh
 npm ci --ignore-scripts
-npm run build
+npm run demo
 ```
 
-上面的安装方式跳过了 Electron 下载。首次开发桌面端时，先运行 `node node_modules/electron/install.js`，再运行 `npm run desktop`。
+`npm run demo` 会先构建，再打开独立的本机服务。用终端打印的**本次对话入口**进入工作台，点击「体验示例流程」。先跑一条 Teams 恢复确认，再试一次 Outlook 发布受阻。两条都是虚构数据，不需要模型、MCP 服务或账号。按 Ctrl+C 正常停服后清除演练记录。
+
+也可以只运行 `npm run build`。上面的安装方式跳过了 Electron 下载。首次开发桌面端时，先运行 `node node_modules/electron/install.js`，再运行 `npm run desktop -- --demo` 试用，或用 `npm run desktop` 打开个人工作台。
 
 <!-- end build -->
+
+### 先试跑，再接入
+
+[四条演练与接入路线](docs/examples.md)覆盖会话回复、异常拦截、长流程等待和日志排障。已构建的版本运行 `node build/workspace/start.js --demo` 即可。演练用临时目录和随机端口，可以与日常工作台并行。
+
+![一次 Teams 恢复确认，显示模拟输入、预期结果、五步轨迹和用量](docs/demo.png)
+
+### 运行个人工作台
 
 ```sh
 node build/workspace/start.js
@@ -36,9 +46,9 @@ node build/workspace/start.js
 3. 在「工作台」连续点选任务即可对比轨迹。再次点选可以移除一条，按 Esc 可以清空选择。在[工作网络](docs/workspace.md#阅读工作网络)右上角切换「堆叠」和「全展开」，按工具包浏览或搜索定位。顶部的主题按钮对所有页面生效。
 4. 在「设置 → 诊断日志」筛选记录，或切到「接入状态」查看心跳。按 Ctrl+C 停止服务。
 
-**需要示例数据时**，先停止当前服务，运行 `node build/workspace/start.js --template`。在另一个终端执行 `node build/integrations/smoke.js`，然后在对话里点「查看最近失败」。预期能看到示例警告 `SAMPLE_SLOW_LOOKUP`。这组脚本仅向本机上报。
+**联调采集器时**，先停止占用 4397 端口的服务，运行 `node build/workspace/start.js --template`。在另一个终端执行 `node build/integrations/smoke.js`，然后在对话里点「查看最近失败」。预期能看到示例警告 `SAMPLE_SLOW_LOOKUP`。这组脚本仅向本机上报。
 
-**想看一条完整的长流程**，在上述示例模式下选「自动化 → 工单发布演练 → 运行示例」。约 8 秒后，在「用量」核对 1,280 tokens、0.25 ACU 和 12.5 Credits。操作、回执与用量均为模拟。真实接入从[只读跟踪现有流水线](docs/automation.md#接入真实发布)开始。
+注意，`--template` 会加载已有插件和个人设置，记录计入本机账本，已启用的计划仍可运行。只想体验流程时使用 `--demo`。真实接入从[只读跟踪现有流水线](docs/automation.md#接入真实发布)开始。
 
 ![工作网络全展开，显示示例工具包、执行轨迹和任务轨道](docs/pilot-live.png)
 

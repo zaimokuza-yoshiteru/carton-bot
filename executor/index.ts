@@ -103,6 +103,17 @@ function requiresApproval(policy: ExecutorOptions['approvalRequired']) {
   }
 }
 
+// A JS adapter can accidentally return a truthy string or a Promise from a synchronous guard.
+function verdict(value: unknown) {
+  if (typeof value === 'boolean') return value
+  if (value instanceof Promise) void value.catch(() => {})
+  throw Error('流程条件必须同步返回布尔值')
+}
+
+function stepIdentity(id: string, tool: Tool) {
+  return [id, tool.name, tool.version ?? '', tool.level, tool.carton.tool, tool.carton.action]
+}
+
 function sanitized(text: string, credentials: Context['credentials']) {
   let safe = text
   for (const secret of Object.values(credentials).sort((a, b) => b.length - a.length))
@@ -118,6 +129,7 @@ export class Executor {
   private readonly waits = new Map<string, ActiveWait>()
   private readonly controller = new AbortController()
   private readonly timer: NodeJS.Timeout
+  private draining?: PromiseWithResolvers<void>
   private active = 0
 
   constructor(options: ExecutorOptions) {
@@ -158,22 +170,45 @@ export class Executor {
   checkpoint(traceId: string) {
     return this.store.latest(traceId)
   }
+  private target(type: Invocation['type'], name: string) {
+    return type === 'tool'
+      ? this.defs.tools.get(name)
+      : type === 'flow'
+        ? this.defs.flows.get(name)
+        : undefined
+  }
   hasTarget(type: Invocation['type'], name: string) {
-    return type === 'tool' ? this.defs.tools.has(name) : this.defs.flows.has(name)
+    return !!this.target(type, name)
+  }
+  /** Bind unattended schedules to the granted capability, independent of labels or runtime input. */
+  targetSignature(type: Invocation['type'], name: string) {
+    const def = this.target(type, name)
+    if (!def) return
+    const steps: readonly Pick<FlowStep, 'id' | 'tool' | 'wait' | 'verify'>[] =
+      'steps' in def ? def.steps : [{ id: 'single', tool: name }]
+    const plan = steps.map(({ id, tool: key, wait, verify }) => {
+      const tool = this.defs.tools.get(key)!
+      return [
+        stepIdentity(id, tool),
+        tool.credentials ?? [],
+        tool.resources ?? [],
+        !!tool.confirm,
+        !!tool.automationOnly,
+        !!verify,
+        wait ? [wait.everyMs, wait.timeoutMs] : null
+      ]
+    })
+    return digest([type, name, def.version ?? '', !!this.options.dryRun, plan])
   }
   private prepare(request: Invocation, automated = false) {
     const { type, name, args } = request
-    const def =
-      type === 'tool' ? this.defs.tools.get(name) : type === 'flow' ? this.defs.flows.get(name) : undefined
+    const def = this.target(type, name)
     if (!def || Object.keys(request).some((k) => !['type', 'name', 'args'].includes(k))) return
     const input = structuredClone(def.input.parse(structuredClone(args)))
     const steps: readonly FlowStep[] =
       'steps' in def ? def.steps : [{ id: 'single', tool: name, args: () => input }]
     if (!automated && steps.some((step) => this.defs.tools.get(step.tool)!.automationOnly)) return
-    const plan = steps.map((step) => {
-      const tool = this.defs.tools.get(step.tool)!
-      return [step.id, tool.name, tool.version ?? '', tool.level, tool.carton.tool, tool.carton.action]
-    })
+    const plan = steps.map((step) => stepIdentity(step.id, this.defs.tools.get(step.tool)!))
     return { input, steps, signature: digest([type, name, def.version ?? '', input, plan]) }
   }
   validate(request: Invocation) {
@@ -353,6 +388,10 @@ export class Executor {
         if (this.options.dryRun)
           return this.finish(call, 'completed', 'SHADOW_ONLY', '演练已结束，未调用工具。')
         const prior = this.store.started(run.traceId, step.id)
+        // A preceding lookup may now resolve a different target. Never transfer an existing
+        // step's wait or verification to a different set of inputs during recovery.
+        if (prior && tool.level === 'read' && prior.digest !== call.argsDigest)
+          return this.finish(call, 'blocked', 'VERIFY_FAILED', '恢复时读取目标已变化，请核对原任务。')
         // Rebuild a completed wait's result once. Time spent in later steps is not polling time.
         const recheck = step.wait && prior?.completed
         const startedAt = prior && !recheck ? prior.at : Date.now()
@@ -371,8 +410,8 @@ export class Executor {
           if (Date.now() >= deadline) return this.finish(call, 'failed', 'WAIT_TIMEOUT', '等待条件超时。')
           let ready: boolean
           try {
-            ready = !step.wait || step.wait.until(outcome)
-            if (ready && step.verify && !step.verify(outcome))
+            ready = !step.wait || verdict(step.wait.until(outcome))
+            if (ready && step.verify && !verdict(step.verify(outcome)))
               return this.finish(call, 'blocked', 'VERIFY_FAILED', '步骤校验未通过。')
           } catch {
             return this.finish(call, 'failed', 'VERIFY_FAILED', '步骤校验失败。')
@@ -403,7 +442,7 @@ export class Executor {
       }
     } finally {
       this.waits.delete(run.traceId)
-      if (--this.active === 0 && this.controller.signal.aborted) this.store.close()
+      if (--this.active === 0 && this.controller.signal.aborted) this.releaseStore()
     }
   }
 
@@ -498,12 +537,30 @@ export class Executor {
     }
   }
 
+  private releaseStore() {
+    try {
+      this.store.close()
+      this.draining?.resolve()
+    } catch (error) {
+      if (!this.draining) throw error
+      this.draining.reject(error)
+    }
+  }
+
   close() {
     if (this.controller.signal.aborted) return
     clearInterval(this.timer)
     this.controller.abort()
     this.waits.clear()
     this.pending.clear()
-    if (!this.active) this.store.close()
+    if (!this.active) this.releaseStore()
+  }
+
+  /** Stop new work and wait for active handlers to exit and release SQLite before deleting a profile. */
+  drain(): Promise<void> {
+    this.draining ??= Promise.withResolvers<void>()
+    if (this.controller.signal.aborted && !this.active) this.draining.resolve()
+    else this.close()
+    return this.draining.promise
   }
 }

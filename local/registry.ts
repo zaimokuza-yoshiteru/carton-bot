@@ -132,7 +132,7 @@ function parseLayers(layers: RegistryLayer[]): Registry {
   return { sources, operations, tools: [...tools.values()] }
 }
 
-export type RegistryOptions = { home?: string; config?: string; template?: boolean }
+export type RegistryOptions = { home?: string; config?: string | null; template?: boolean }
 
 export function templateEnabled(value: string | undefined) {
   if (value === undefined || value === '0') return false
@@ -157,7 +157,7 @@ export function loadRegistry(
   if (template) layers.push({ origin: 'template', data: read(sample) })
   if (teamRegistry !== undefined) layers.push({ origin: 'team', data: teamRegistry })
   const personal = join(home, 'registry.json')
-  if (config !== undefined || existsSync(personal)) {
+  if (config !== null && (config !== undefined || existsSync(personal))) {
     layers.push({
       origin: config !== undefined ? 'CARTON_REGISTRY' : '~/.carton-bot/registry.json',
       data: read(config ?? personal)

@@ -36,10 +36,15 @@ export function runtimeFiles() {
     'workspace/automation',
     'workspace/automation-store',
     'workspace/demo-automation',
+    'examples/index',
+    'examples/inquiries',
+    'examples/diagnostic',
+    'examples/release',
     'workspace/assistant',
     'workspace/planner',
     'workspace/tools',
     'workspace/team',
+    'workspace/settings',
     'workspace/command-model',
     'workspace/contracts',
     'src/locales/en/service',
@@ -52,15 +57,16 @@ export function runtimeFiles() {
     'src/core/activity',
     'src/core/automation',
     'src/core/usage-report',
-    'src/core/examples',
+    'src/simulator/connectors',
+    'src/simulator/examples',
     'src/core/focus',
     'src/core/catalog',
     'src/core/health',
     'src/core/playback',
     'src/core/runtime',
-    'src/core/scenarios',
+    'src/simulator/scenarios',
     'src/core/traffic',
-    'src/core/workflows'
+    'src/simulator/workflows'
   ]
   // zod 4 ships both ESM and CJS. Only include the CJS implementation used by the runtime.
   const zod = ['LICENSE', 'package.json', 'index.cjs']

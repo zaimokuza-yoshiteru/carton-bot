@@ -531,6 +531,103 @@ test('流程只轮询读操作，等待有心跳、校验和截止时间', async
   )
 })
 
+test('流程只接受明确的布尔判断，错误的适配器返回值不能放行后续写入', async (t) => {
+  let writes = 0
+  const write = defineTool({
+    ...writeBase,
+    confirm: () => ['分派'],
+    handler: () => {
+      writes++
+      return 'unexpected'
+    }
+  })
+  // JS callers do not get the SDK's compile-time check for synchronous predicates.
+  const wrong = [
+    { verify: () => 'false' as unknown as boolean },
+    { wait: { everyMs: 100, timeoutMs: 5000, until: () => Promise.resolve(false) as unknown as boolean } }
+  ]
+  for (const predicate of wrong) {
+    const flow = defineFlow({
+      name: 'checked',
+      title: '校验后分派',
+      description: '检查条件',
+      input,
+      steps: [
+        { id: 'check', tool: 'inspect', args: (i) => i, ...predicate },
+        { id: 'write', tool: 'assign', args: (i) => i }
+      ]
+    })
+    const app = create(t, {
+      tools: [read, write],
+      flows: [flow],
+      approvalRequired: false,
+      levels: ['read', 'write']
+    })
+    const result = await app.invoke({ ...request, name: flow.name, type: 'flow' })
+    assert.equal(result.code, 'VERIFY_FAILED')
+    assert.equal(writes, 0)
+  }
+})
+
+test('恢复已开始的轮询时，前一步读到另一个目标也不改查新目标或继续写入', async (t) => {
+  const database = fixture(t)
+  let target = 'revision_a'
+  const inspected: string[] = []
+  const resolve = defineTool({
+    ...base,
+    name: 'resolve',
+    carton: { ...base.carton, action: 'resolve' },
+    level: 'read',
+    handler: () => target
+  })
+  const inspect = defineTool({
+    ...base,
+    level: 'read',
+    handler: ({ item }) => {
+      inspected.push(item)
+      return item === 'revision_a' ? 'waiting' : 'ready'
+    }
+  })
+  const write = defineTool({ ...writeBase, confirm: () => ['分派'], handler: () => assert.fail() })
+  const flow = defineFlow({
+    name: 'tracking',
+    title: '跟踪',
+    description: '跟踪同一个版本',
+    input,
+    steps: [
+      { id: 'ref', tool: 'resolve', args: (i) => i },
+      {
+        id: 'wait',
+        tool: 'inspect',
+        args: (_, results) => ({ item: results.ref }),
+        wait: { everyMs: 60_000, timeoutMs: 300_000, until: (result) => result === 'ready' }
+      },
+      { id: 'write', tool: 'assign', args: (_, results) => ({ item: results.ref }) }
+    ]
+  })
+  const opts: ExecutorOptions = {
+    database,
+    tools: [resolve, inspect, write],
+    flows: [flow],
+    levels: ['read', 'write'],
+    approvalRequired: false
+  }
+  const first = create(t, {
+    ...opts,
+    report: (event) => {
+      if (event.code === 'WAIT_CONDITION') first.close()
+    }
+  })
+  const task = { ...request, type: 'flow', name: flow.name } as const
+  const stopped = await first.invoke(task)
+  assert.equal(stopped.code, 'HOST_STOPPED')
+  target = 'revision_b'
+  const resumed = await create(t, opts).resume(stopped.traceId, task)
+  assert.equal(resumed.code, 'VERIFY_FAILED')
+  assert.equal(resumed.status, 'blocked')
+  assert.deepEqual(inspected, ['revision_a'])
+})
+
 test('宿主重启后验证原请求，已完成的写步骤仅回读，失效确认需重新审批', async (t) => {
   const database = fixture(t)
   let writes = 0,
@@ -639,6 +736,47 @@ test('写入瞬间宿主崩溃后收回资源锁，结果未核实前不自动�
   assert.equal(result.code, 'NEEDS_HUMAN')
   assert.equal(result.status, 'blocked')
   assert.equal(retries, 0)
+})
+
+test('清理临时工作目录前可以等候活动调用结束和数据库释放', async (t) => {
+  const database = fixture(t)
+  const release = Promise.withResolvers<void>()
+  let interrupted = false
+  const tool = defineTool({
+    ...base,
+    level: 'read',
+    resources: ['sample'],
+    async handler(_, { signal }) {
+      signal.addEventListener(
+        'abort',
+        () => {
+          interrupted = true
+        },
+        { once: true }
+      )
+      await release.promise
+      signal.throwIfAborted()
+      return 'unexpected'
+    }
+  })
+  const app = create(t, { database, tools: [tool] })
+  const action = { ...request, name: tool.name }
+  const job = app.invoke(action, { traceId: 'draining' })
+  app.close()
+  let closed = false
+  const done = app.drain().then(() => {
+    closed = true
+  })
+  assert(interrupted)
+  assert.equal((await app.invoke(action)).code, 'HOST_STOPPED')
+  assert(!closed)
+  assert.equal(app.checkpoint('draining')?.code, 'TOOL_STARTED')
+  release.resolve()
+  await Promise.all([done, app.drain()])
+  assert.equal((await job).code, 'HOST_STOPPED')
+  assert.throws(() => app.checkpoint('draining'))
+  await app.drain()
+  await create(t, { database, tools: [read] }).drain()
 })
 
 test('等待阶段关闭宿主并恢复，持久化序号继续递增且沿用第一次轮询的截止时间', async (t) => {

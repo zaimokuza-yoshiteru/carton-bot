@@ -1,4 +1,15 @@
 export default {
+  demoQueueHint: '演练任务将在这里显示',
+  demoSteps: '第一次体验',
+  demoPick: '在自动化里选择示例，先看模拟输入，再运行。',
+  demoTrace: '点击「查看轨迹」，沿着工作网络找到每一步。',
+  demoInspect: '回到运行记录查日志，在「用量」核对消耗。',
+  demoChoose: '选择示例',
+
+  preview: '独立演练',
+  previewHint: '仅使用模拟数据。停止演练服务后，任务和用量会清除。',
+  previewStart: '体验示例流程',
+
   automation: '自动化',
   usage: '用量',
   workspace: '工作台',

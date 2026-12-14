@@ -10,6 +10,7 @@ import { defaultHome, loadRegistry, root, type RegistryOptions } from './registr
 export { root }
 
 export interface Extension {
+  demo?: boolean
   registry: unknown
   teamRegistry?: unknown
   attach?(monitor: Monitor): void
@@ -58,7 +59,8 @@ export async function start({
   )
   const html = readFileSync(join(root, 'dist', 'index.html'), 'utf8')
   const assistant = extension ? '<meta name="carton-assistant" content="1">' : ''
-  const live = html.replace('<head>', '<head><meta name="carton-monitor" content="1">' + assistant)
+  const demo = extension?.demo ? '<meta name="carton-demo" content="1">' : ''
+  const live = html.replace('<head>', '<head><meta name="carton-monitor" content="1">' + assistant + demo)
   mkdirSync(home, { recursive: true, mode: 0o700 })
   const token = secret(home)
   const triggerToken = extension?.trigger ? secret(home, 'trigger.token') : undefined
@@ -67,7 +69,7 @@ export async function start({
   const access = extension ? randomBytes(32).toString('hex') : undefined
   const journal = new Journal(home)
   const ledger = new Ledger(join(home, 'usage.sqlite'))
-  const monitor = new Monitor(registry, journal, { template, registryOrigin }, ledger)
+  const monitor = new Monitor(registry, journal, { template, registryOrigin, demo: extension?.demo }, ledger)
   let host: string
   let closing: Promise<void> | undefined
   const server = createServer({ requestTimeout: 10000, headersTimeout: 8000 }, async (request, response) => {

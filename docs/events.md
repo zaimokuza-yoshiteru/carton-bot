@@ -8,7 +8,7 @@
 
 外部程序统一使用 `POST http://127.0.0.1:4397/v1/events`。每次一条 UTF-8 JSON，最大 8192 字节。请求头使用 `Content-Type: application/json` 和 `Authorization: Bearer <本机令牌>`。首次启动服务在用户主目录的 `.carton-bot/ingest.token` 创建令牌。客户端按当前用户读取。不要放进仓库、日志、网页、命令历史或截图。
 
-本页示例使用公开样例中的来源和操作。先按[接入说明](integration.md)运行 `node build/workspace/start.js --template`，再从第二个终端上报。使用自己的注册表时，请相应替换 `source` 和 `op`。下面的 PowerShell 示例会上报一次零结果轮询。
+本页示例使用公开样例中的来源和操作。自动化任务名称由宿主按规则的中英文标题提供，仅用于本机页面展示。v1 上报不接受任务名称、指令、会话正文或额外字段。先按[接入说明](integration.md)运行 `node build/workspace/start.js --template`，再从第二个终端上报。使用自己的注册表时，请相应替换 `source` 和 `op`。下面的 PowerShell 示例会上报一次零结果轮询。
 
 ```powershell
 $token = (Get-Content -Raw -LiteralPath (Join-Path $HOME '.carton-bot/ingest.token')).Trim()

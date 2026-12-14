@@ -1,4 +1,4 @@
-import type { Connector, Role } from './catalog'
+import type { Connector, Role } from '../core/catalog'
 
 export type FlowStep = {
   op: string

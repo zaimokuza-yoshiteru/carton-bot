@@ -1,6 +1,14 @@
 import { catalog } from './catalog'
 import type { UsageSummary } from './activity'
-import { plan, scenarios, repo, revision, type Launch, type Scenario, type Step } from './scenarios'
+import {
+  plan,
+  scenarios,
+  repo,
+  revision,
+  type Launch,
+  type Scenario,
+  type Step
+} from '../simulator/scenarios'
 
 import { messages } from '../i18n'
 import zh from '../locales/zh/core'
@@ -47,6 +55,8 @@ export type Task = ReturnType<typeof plan> & {
   id: string
   scenario: Scenario | 'external'
   traceId?: string
+  // Reviewed, static automation label supplied by the host. Never accepted from an event.
+  taskTitle?: { zh: string; en: string }
   usage?: UsageSummary
   truncated?: boolean
   number: number

@@ -42,6 +42,9 @@ export async function checkToolkits(browser: Browser) {
     await stack.press('Enter')
     assert.match(await popup.innerText(), /会话/)
     assert.match(await popup.innerText(), /订阅/)
+    await page.keyboard.press('Escape')
+    assert.ok(await stack.evaluate((element) => document.activeElement === element))
+    await stack.press('Space')
     await popup.locator('[data-tool="digest"]').click()
     await page.locator('.spec').getByText('digest.read', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
@@ -128,6 +131,45 @@ export async function checkToolkits(browser: Browser) {
     await button('Expand all').click()
     await reply.waitFor()
     assert.equal(await kits.count(), 2)
+    const avatar = button('Switch avatar')
+    await avatar.press('Enter')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Escape')
+    assert.ok(await avatar.evaluate((element) => document.activeElement === element))
+
+    // Even on a zoomed, narrow canvas, Tab should reveal the next station.
+    for (let i = 0; i < 6; i++) await button('Zoom in').click()
+    await avatar.focus()
+    await page.keyboard.press('Tab')
+    const firstStation = page.locator('.drawing .station-target:focus')
+    await firstStation.waitFor()
+    assert.ok(
+      await firstStation.evaluate((el) => {
+        const frame = el.closest('.drawing')!.getBoundingClientRect()
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return (
+          x + width / 2 >= frame.left &&
+          x + width / 2 <= frame.right &&
+          y + height / 2 >= frame.top &&
+          y + height / 2 <= frame.bottom
+        )
+      })
+    )
+    await button('Center canvas').click()
+
+    // Opening a multi-task badge must put focus in its list, not behind it.
+    await reporter.step('another_reply', 1, 'chat.reply', 'running', 'REPLY_STARTED')
+    const badge = reply.locator('.job-tag[aria-expanded]')
+    await badge.press('Enter')
+    const choices = page.locator('.group-pop > button')
+    await choices.first().waitFor()
+    assert.equal(await choices.count(), 2)
+    assert.ok(await choices.first().evaluate((el) => document.activeElement === el))
+    await page.keyboard.press('Space')
+    assert.equal(await choices.first().getAttribute('aria-pressed'), 'true')
+    await page.keyboard.press('Escape')
+    assert.ok(await badge.evaluate((el) => document.activeElement === el))
+    assert.equal(await page.locator('.tasklist button[aria-pressed=true]').count(), 1)
     assert.deepEqual(errors, [])
   } finally {
     await page.close()

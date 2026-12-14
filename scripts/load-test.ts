@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { start } from '../local/server'
@@ -8,8 +8,7 @@ import { createReporter } from '../integrations/client'
 async function main() {
   const home = mkdtempSync(join(tmpdir(), 'carton-load-'))
   // Exercise only the public fixtures even in a shell configured for a private deployment.
-  delete process.env.CARTON_REGISTRY
-  const service = await start({ home, port: 0, template: true })
+  const service = await start({ home, port: 0, template: true, config: null })
   const app = service.monitor
   const now = Date.now()
   const short = (value: number) => Math.round(value * 10) / 10
@@ -90,6 +89,7 @@ async function main() {
     })
   } finally {
     await service.close()
+    rmSync(home, { recursive: true, force: true, maxRetries: 3 })
   }
 }
 

@@ -1,5 +1,20 @@
 import type zh from '../zh/activity'
 export default {
+  verificationStopped:
+    'Verification stopped the flow. Open Diagnostics and compare the last step with the expected result.',
+  waitExpired: 'The wait timed out. Check whether the original operation is still running.',
+  checkBeforeRetry: 'Check the original task and its receipt before retrying to avoid duplicate work.',
+
+  chooseRule: 'Choose a flow',
+  checkTrigger: 'Trigger paused · Review',
+  triggerChanged:
+    'This flow changed or came from an earlier version. Automatic triggers are paused. Check steps and permissions before saving a trigger. Manual runs use the current version.',
+
+  demoHint:
+    'Run a sample, then compare the trace and logs with the expected result. No messages or deployments are sent.',
+  exampleInput: 'Sample input',
+  expected: 'Expected result',
+
   waiting: 'Waiting',
   path: 'Visited steps',
   once: 'Manual run',

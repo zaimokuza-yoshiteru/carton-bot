@@ -1,4 +1,15 @@
 export default {
+  demoQueueHint: 'Sample tasks will appear here',
+  demoSteps: 'Try your first flow',
+  demoPick: 'Choose an example in Automation, read the sample input and run it.',
+  demoTrace: 'Follow the trace through the network to inspect each step.',
+  demoInspect: 'Check the logs from the run, then review its usage.',
+  demoChoose: 'Choose an example',
+
+  preview: 'Sandbox',
+  previewHint: 'Sample data only. Tasks and usage are cleared when the demo service stops.',
+  previewStart: 'Explore sample flows',
+
   automation: 'Automation',
   usage: 'Usage',
   workspace: 'Workspace',

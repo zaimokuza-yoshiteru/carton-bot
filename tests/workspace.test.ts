@@ -10,7 +10,7 @@ import {
   toolsFor,
   type Group
 } from '../src/core/catalog'
-import { plan } from '../src/core/scenarios'
+import { plan } from '../src/simulator/scenarios'
 
 const custom: Group = {
   id: 'custom_app',

@@ -22,8 +22,8 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import operations from './avatars/operations.png'
-import { scenarioForFlow, type FlowId } from './core/workflows'
-import { exampleText } from './core/examples'
+import { scenarioForFlow, type FlowId } from './simulator/workflows'
+import { exampleText } from './simulator/examples'
 import { pathFor } from './core/traffic'
 import crew from './avatars/crew.png'
 import {

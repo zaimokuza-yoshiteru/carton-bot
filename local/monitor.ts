@@ -125,6 +125,14 @@ export class Monitor {
   version = 0
   number = 0
   tasks = new Map<string, MonitoredTask>()
+  private readonly titles = new Map<string, NonNullable<Task['taskTitle']>>()
+
+  // Only the local host may name an upcoming task. Keep the v1 input whitelist independent.
+  setTaskTitle(traceId: string, title?: Task['taskTitle']) {
+    if (title) this.titles.set(traceId, { zh: title.zh, en: title.en })
+    else this.titles.delete(traceId)
+  }
+
   private readonly waitActivity = new WeakMap<Trace, number>()
   private usageFailed = false
   private readonly notices = new Set<(notice: Notice) => void>()
@@ -141,7 +149,10 @@ export class Monitor {
   constructor(
     readonly registry: Registry,
     readonly journal: Journal,
-    readonly options = { template: false, registryOrigin: 'empty' },
+    readonly options: { template: boolean; registryOrigin: string; demo?: boolean } = {
+      template: false,
+      registryOrigin: 'empty'
+    },
     private readonly ledger = new Ledger()
   ) {
     for (const [id, source] of registry.sources) {
@@ -266,7 +277,15 @@ export class Monitor {
     try {
       const changed =
         (usage || outcome) &&
-        this.ledger.record(task.traceId, source, nodeId, now, usage, outcome, demo || this.options.template)
+        this.ledger.record(
+          task.traceId,
+          source,
+          nodeId,
+          now,
+          usage,
+          outcome,
+          demo || this.options.template || !!this.options.demo
+        )
       // A flow resumed after a restart keeps its cumulative totals, even if the first new step has no usage.
       if (changed || (step && task.events.length === 1)) {
         task.usage = this.ledger.snapshot(task.traceId)
@@ -297,7 +316,15 @@ export class Monitor {
         try {
           const tool = this.ledger.finishedTool(event.traceId)
           if (!tool) throw new InputError('UNKNOWN_TRACE', 409)
-          this.ledger.record(event.traceId, source, tool, now, event.usage, undefined, this.options.template)
+          this.ledger.record(
+            event.traceId,
+            source,
+            tool,
+            now,
+            event.usage,
+            undefined,
+            this.options.template || !!this.options.demo
+          )
         } catch (error) {
           if (error instanceof InputError) throw error
           throw new InputError('USAGE_UNAVAILABLE', 503)
@@ -368,6 +395,7 @@ export class Monitor {
         number,
         traceId,
         scenario: 'external',
+        taskTitle: this.titles.get(traceId),
         name: '',
         result: '',
         steps: [],
@@ -398,7 +426,7 @@ export class Monitor {
       task.truncated = true
     }
     const focus = focusStep(task.steps)!
-    task.name = this.registry.operations.get(focus.op)!.tool + ' · ' + focus.title
+    task.name = task.taskTitle?.zh ?? this.registry.operations.get(focus.op)!.tool + ' · ' + focus.title
     task.revision = ++this.version
     this.tasks.delete(traceId)
     this.tasks.set(traceId, task)
