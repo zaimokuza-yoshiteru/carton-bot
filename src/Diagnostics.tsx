@@ -1,8 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowUp, Copy, RefreshCw, Search, ShieldCheck, Trash2 } from 'lucide-react'
+import type { Inspection } from './DiagnosticDrawer'
+import type { Task } from './core/runtime'
+import { describeCode, recordText } from './records'
+import {
+  ChevronRight,
+  AlertTriangle,
+  ArrowUp,
+  Copy,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2
+} from 'lucide-react'
 import type { ChatSession } from './assistant'
-import { diagnostics, isolatedDemo, monitoring, type Diagnostics } from './monitor'
+import { taskHistory, diagnostics, isolatedDemo, monitoring, type Diagnostics } from './monitor'
 import { time } from './panels'
+import { usePromptFocus } from './focus'
 import { healthStatus } from './core/health'
 import { locale, messages } from './i18n'
 import zh from './locales/zh/diagnostics'
@@ -107,13 +120,37 @@ function ApprovalSetting({ session }: { session: ChatSession }) {
   )
 }
 
-export function Settings({ traceId, session }: { traceId: string; session?: ChatSession }) {
+export function Settings({
+  traceId,
+  session,
+  inspect,
+  inspectTask
+}: {
+  traceId: string
+  session?: ChatSession
+  inspect: (inspection: Inspection) => void
+  inspectTask: (task: Task) => void
+}) {
+  const [archive, setArchive] = useState<Task>()
+  useEffect(() => {
+    if (!monitoring || !traceId) return
+    let current = true
+    taskHistory({ traceId })
+      .then((page) => {
+        if (current) setArchive(page.tasks[0])
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [traceId])
   const language = locale()
   const [data, setData] = useState<Diagnostics>()
   const [sources, setSources] = useState(false)
   const [query, setQuery] = useState(traceId)
   const [level, setLevel] = useState('')
   const [confirm, setConfirm] = useState(false)
+  const prompt = usePromptFocus(confirm)
   const [issue, setIssue] = useState<keyof typeof zh>()
   const [copied, setCopied] = useState(false)
   const [refresh, setRefresh] = useState(0)
@@ -169,6 +206,12 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
     <section
       className="diagnostic"
       ref={panel}
+      onKeyDown={(event) => {
+        if (confirm && event.key === 'Escape') {
+          event.preventDefault()
+          setConfirm(false)
+        }
+      }}
       onScrollCapture={(event) => {
         if (sources || !monitoring || !data || !(event.target instanceof HTMLElement)) return
         if (event.target !== panel.current && event.target !== scroller.current) return
@@ -292,28 +335,61 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                 </div>
                 <div className="log-table">
                   {!rows.length && <p>{tr('noResults')}</p>}
-                  {rows.map((row, index) => (
-                    <div key={index}>
-                      <time title={new Date(row.time).toLocaleString(language)}>{time(row.time)}</time>
-                      <span className={row.level}>{levelName(row.level)}</span>
-                      <div>
-                        <strong>{row.code}</strong>
-                        <small>
-                          {[row.source, row.op, row.taskId, row.traceId].filter(Boolean).join(' · ')}
-                        </small>
-                        {row.polls !== undefined && (
+                  {archive && traceId === query && !level && !rows.some((row) => row.kind === 'step') && (
+                    <section className="archive-fallback">
+                      <p>{recordText('inArchive')}</p>
+                      <button onClick={() => inspectTask(archive)}>
+                        {recordText('archivedSteps')}
+                        <ChevronRight />
+                      </button>
+                    </section>
+                  )}
+                  {rows.map((row, index) => {
+                    const entry = describeCode(row.code)
+                    const open = () => {
+                      if (!snapshot) setSnapshot(recent)
+                      inspect({ row, events: recent })
+                    }
+                    return (
+                      <div
+                        key={row.source + ':' + (row.eventId ?? row.time + ':' + index)}
+                        className="diagnostic-row"
+                        onClick={() => {
+                          if (!window.getSelection()?.toString()) open()
+                        }}
+                      >
+                        <time title={new Date(row.time).toLocaleString(language)}>{time(row.time)}</time>
+                        <span className={row.level}>{levelName(row.level)}</span>
+                        <div>
+                          <button
+                            className="inspect-row"
+                            aria-label={recordText('detail') + ' · ' + row.code}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              open()
+                            }}
+                          >
+                            <strong>{row.code}</strong>
+                            <ChevronRight />
+                          </button>
+                          {entry && <span className="business-label">{entry.title}</span>}
                           <small>
-                            {tr('totals', {
-                              polls: row.polls,
-                              items: row.items ?? 0,
-                              errors: row.errors ?? 0
-                            })}
+                            {[row.source, row.op, row.taskId, row.traceId].filter(Boolean).join(' · ')}
                           </small>
-                        )}
+                          {row.polls !== undefined && (
+                            <small>
+                              {tr('totals', {
+                                polls: row.polls,
+                                items: row.items ?? 0,
+                                errors: row.errors ?? 0
+                              })}
+                            </small>
+                          )}
+                        </div>
+                        <code>{row.durationMs === undefined ? '' : row.durationMs + ' ms'}</code>
                       </div>
-                      <code>{row.durationMs === undefined ? '' : row.durationMs + ' ms'}</code>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </>
             )}
@@ -323,7 +399,9 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
               <div className="clear-prompt">
                 <AlertTriangle />
                 <span>{tr(monitoring ? 'clearLocal' : 'clearBrowser')}</span>
-                <button onClick={() => setConfirm(false)}>{tr('cancel')}</button>
+                <button ref={prompt.cancel} onClick={() => setConfirm(false)}>
+                  {tr('cancel')}
+                </button>
                 <button onClick={clear}>{tr('confirm')}</button>
               </div>
             ) : (
@@ -354,6 +432,7 @@ export function Settings({ traceId, session }: { traceId: string; session?: Chat
                   </p>
                 </div>
                 <button
+                  ref={prompt.trigger}
                   className="clear-log"
                   disabled={!data.bytes && !data.rows.length}
                   onClick={() => setConfirm(true)}

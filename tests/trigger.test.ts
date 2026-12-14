@@ -9,14 +9,15 @@ import { createTrigger } from '../integrations/trigger'
 import { localDate } from '../local/ledger'
 import { addUsage, type UsageSummary } from '../src/core/activity'
 import { startWorkspace } from '../workspace/start'
+import type { WorkspacePlugin } from '../workspace/team'
 
 const event = { type: 'trigger', source: 'demo_tracker', code: 'RELEASE_READY', eventId: 'sample_42' }
 const enable = { type: 'configure', id: 'demo_release', schedule: { kind: 'event' } }
 const dashboard = '/api/assistant/automation'
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, plugin?: WorkspacePlugin) {
   const home = mkdtempSync(join(tmpdir(), 'carton-trigger-'))
-  const open = () => startWorkspace({ home, port: 0, template: true, plugin: {}, model: null })
+  const open = () => startWorkspace({ home, port: 0, template: !plugin, plugin: plugin ?? {}, model: null })
   let app = await open()
   t.after(async () => {
     await app.close()
@@ -61,6 +62,31 @@ async function fixture(t: TestContext) {
     post
   }
 }
+
+test('代码声明的事件在首次启动和更新后无需访问页面即可通过 SDK 触发', async (t) => {
+  const rule = {
+    id: 'requested_check',
+    type: 'flow' as const,
+    name: 'workspace_check',
+    title: { zh: '按需巡检', en: 'Requested check' },
+    description: { zh: '检查来源和异常。', en: 'Check sources and errors.' },
+    event: { source: event.source, code: event.code },
+    defaultSchedule: { kind: 'event' as const },
+    version: '1'
+  }
+  const app = await fixture(t, { automations: [rule] })
+  const first = await app.send()
+  assert.equal(first.duplicate, false)
+  await t.waitFor(() =>
+    assert.equal(app.monitor.tasks.get(first.traceId)?.events.at(-1)?.status, 'completed')
+  )
+  rule.version = '2'
+  await app.restart()
+  assert.equal((await app.send()).traceId, first.traceId)
+  const next = await app.send('sample_43')
+  assert.notEqual(next.traceId, first.traceId)
+  await t.waitFor(() => assert.equal(app.monitor.tasks.get(next.traceId)?.events.at(-1)?.status, 'completed'))
+})
 
 test('触发器拒绝监控令牌、浏览器和非触发命令，启用前无任务产生', async (t) => {
   const app = await fixture(t)

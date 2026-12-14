@@ -188,8 +188,7 @@ export function KitNode({
   start,
   open,
   choose,
-  focusKit,
-  onHover
+  focusKit
 }: {
   kit: KitBox
   groups: Map<string, Task[]>
@@ -200,7 +199,6 @@ export function KitNode({
   open: (id: string) => void
   choose: (id: string, tasks: Task[]) => void
   focusKit: () => void
-  onHover: (role?: Role) => void
 }) {
   const x = -kit.width / 2,
     y = -kit.height / 2
@@ -208,14 +206,7 @@ export function KitNode({
   const textWidth = kit.rail ? kit.rail - 38 : kit.width - 63
   const title = compact(label, Math.floor(textWidth / 8))
   return (
-    <g
-      className="kit-node"
-      data-role={kit.role}
-      onPointerEnter={() => onHover(kit.role)}
-      onPointerLeave={() => onHover()}
-      onFocus={() => onHover(kit.role)}
-      onBlur={() => onHover()}
-    >
+    <g className="kit-node" data-role={kit.role}>
       <g
         className="kit-surface"
         onPointerDown={(e) => start(e, kit.id)}
@@ -280,6 +271,9 @@ export function KitNode({
               tabIndex={0}
               role="button"
               aria-label={[tool.name, roles[kit.role].title, label].join(' · ')}
+              onBlur={(event) => {
+                delete event.currentTarget.dataset.located
+              }}
               onClick={() => open(tool.id)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {

@@ -19,6 +19,7 @@ export function useAutomation() {
       if (current === revision.current) {
         set(latest)
         disconnect(false)
+        return true
       }
     } catch {
       if (current === revision.current) disconnect(true)
@@ -50,6 +51,7 @@ export function useAutomation() {
     try {
       set(await automationRequest(command))
       disconnect(false)
+      return true
     } catch (error) {
       const code = error instanceof Error ? error.message : ''
       fail(code === 'AUTOMATION_BUSY' ? 'busy' : code === 'CONFIRM_INVALID' ? 'change' : 'noRepeat')

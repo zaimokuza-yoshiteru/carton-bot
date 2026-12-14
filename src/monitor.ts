@@ -1,3 +1,6 @@
+import type { ErrorCatalog } from '../executor/errors'
+import type { DiagnosticRow as LogRow } from './core/diagnosis'
+import type { HistoryPage, HistoryQuery } from './core/history'
 import { locale, messages } from './i18n'
 import zh from './locales/zh/core'
 import en from './locales/en/core'
@@ -26,19 +29,15 @@ type Source = {
   pollMs?: number
   pollLevel?: string
 }
-type LogRow = {
-  time: number
-  kind: string
-  source: string
-  level: string
-  code: string
-  taskId?: string
-  op?: string
-  durationMs?: number
-  traceId?: string
-  polls?: number
-  items?: number
-  errors?: number
+let errorCatalog: ErrorCatalog = {}
+export function errorDefinition(code: string) {
+  return Object.hasOwn(errorCatalog, code) ? errorCatalog[code] : undefined
+}
+export async function taskHistory(query: HistoryQuery): Promise<HistoryPage> {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query))
+    if (value !== undefined && value !== '') params.set(key, String(value))
+  return api('history?' + params)
 }
 export type Diagnostics = {
   template?: boolean
@@ -167,7 +166,8 @@ export function monitorBridge(): Bridge {
       const snapshot = await api('state?session=' + session + '&since=' + since)
       if (snapshot) {
         if (session !== snapshot.session) {
-          const catalog = await api('catalog')
+          const { errorCatalog: definitions, ...catalog } = await api('catalog')
+          errorCatalog = definitions ?? {}
           if (session) {
             location.reload()
             return

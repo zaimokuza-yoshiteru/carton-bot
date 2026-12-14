@@ -23,6 +23,8 @@ git archive --format=zip --prefix=carton-bot/ -o ../carton-source.zip HEAD
 
 导出会包含提交中的所有常规源码文件，包括误提交的配置。发布前先检查文件清单和差异。只在确认来源可信后安装与运行，团队插件会以当前用户身份执行代码。
 
+分发前检查 `team.automations` 中的 [`defaultSchedule`](automation.md#注册自己的任务)。每台没有个人覆盖设置的设备启动服务后都会采用代码中的计划。触发同一项写入时，请指定一台设备负责，或由目标服务按业务键去重。个人停用只影响当前设备。
+
 ## 每位使用者首次启动
 
 安装 Node.js 24，在源码根目录依次运行以下命令。

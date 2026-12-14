@@ -1,13 +1,13 @@
 import { monitoring } from './monitor'
-import { CrewDesk, type DeskProps } from './Crew'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Play, X, ArrowRight, Layers, Search } from 'lucide-react'
+import { ToolDetails, type DeskProps } from './Crew'
+import type { ReactNode } from 'react'
+import { useModal } from './focus'
+import { Play, X, ArrowRight, Layers } from 'lucide-react'
 import { connectors, stages } from './core/catalog'
 import { exampleText } from './simulator/examples'
 import { scenarios, type Launch } from './simulator/scenarios'
 import { labels, last, taskLabel, type Task, type Status, type Trace } from './core/runtime'
 import { Icon, stageIcons } from './icons'
-import { usageLabel } from './core/desktop'
 import { locale, messages } from './i18n'
 import zh from './locales/zh/network'
 import en from './locales/en/network'
@@ -56,12 +56,7 @@ export function Modal({
   title: string
   wide?: boolean
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const element = dialog.current!
-    element.showModal()
-    return () => element.close()
-  }, [])
+  const dialog = useModal()
   return (
     <dialog
       ref={dialog}
@@ -119,53 +114,6 @@ export function Lab({ launch, remaining }: { launch: (scenario: Launch) => void;
   )
 }
 
-export function History({ tasks, replay }: { tasks: Task[]; replay: (task: Task) => void }) {
-  const [query, setQuery] = useState('')
-  const filtered = tasks.filter((task) =>
-    [task.name, task.id, task.traceId, taskLabel(task)]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.trim().toLowerCase())
-  )
-  return (
-    <>
-      <p>{t('historyHint')}</p>
-      <label className="search">
-        <Search />
-        <input
-          type="search"
-          aria-label={t('searchHistory')}
-          placeholder={t('historyPlaceholder')}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
-      <div className="history">
-        {filtered.length === 0 && <p>{t('noHistory')}</p>}
-        {filtered.map((task) => (
-          <button key={task.id} onClick={() => replay(task)}>
-            <Icon id={source(task)} size={25} />
-            <div>
-              <strong>{task.name}</strong>
-              <p>
-                {task.id} ·{' '}
-                {new Date(task.events[0].timestamp).toLocaleString(dateLocale(), { hourCycle: 'h23' })} ·{' '}
-                {t(task.events.length === 1 ? 'oneEvent' : 'events', { count: task.events.length })}
-              </p>
-              {task.usage && <p>{usageLabel(task.usage, locale(), true)}</p>}
-            </div>
-            <Badge status={last(task).status} task={task} />
-            <span className="replay-link">
-              <Play />
-              {t('replay')}
-            </span>
-          </button>
-        ))}
-      </div>
-    </>
-  )
-}
-
 const stageInfo = [
   'collectInfo',
   'contextInfo',
@@ -176,7 +124,8 @@ const stageInfo = [
   'feedbackInfo'
 ] as const
 
-export function Directory({ id, select, tasks, launch, configure }: DeskProps) {
+export function Directory(props: DeskProps) {
+  const { id, tasks } = props
   const node = connectors.find((connector) => connector.id === id)
   if (/^stage[0-6]$/.test(id) && !node) {
     const index = Number(id.slice(5))
@@ -199,5 +148,5 @@ export function Directory({ id, select, tasks, launch, configure }: DeskProps) {
       </div>
     )
   }
-  return <CrewDesk configure={configure} id={id} tasks={tasks} select={select} launch={launch} />
+  return <ToolDetails {...props} />
 }

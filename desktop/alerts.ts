@@ -12,7 +12,7 @@ export function deliveryFailure(platform: string, reason: string) {
 }
 
 export type Preferences = Pick<DesktopState, 'enabled' | 'progress'> &
-  Partial<Pick<DesktopState, 'autoHide' | 'daily'>>
+  Partial<Pick<DesktopState, 'snap' | 'autoHide' | 'daily'>>
 export type ReviewEvent = ApprovalNotice
 type Summary = DailyTotals & Pick<DailyReport, 'date' | 'demo'> & { pending: number }
 type RecordItem = {
@@ -82,6 +82,7 @@ export class AlertCenter {
   ) {
     this.state = {
       edge: null,
+      snap: false,
       autoHide: true,
       ...preferences,
       supported,

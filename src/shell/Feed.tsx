@@ -10,18 +10,18 @@ import en from '../locales/en/app'
 
 const t = messages(zh, en)
 
-export function useRevealSelected(selected: ReadonlySet<string>) {
+export function useRevealSelected(selected: ReadonlySet<string>, visible = true) {
   const scroll = useRef<HTMLDivElement>(null)
   const first = selected.values().next().value
   useEffect(() => {
     const panel = scroll.current
-    if (!panel || !first) return
+    if (!visible || !panel || !first) return
     const row = panel.querySelector<HTMLElement>(`[data-task="${CSS.escape(first)}"]`)
     if (!row) return
     if (row.offsetTop < panel.scrollTop) panel.scrollTop = row.offsetTop
     else if (row.offsetTop + row.offsetHeight > panel.scrollTop + panel.clientHeight)
       panel.scrollTop = row.offsetTop + row.offsetHeight - panel.clientHeight
-  }, [first])
+  }, [first, visible])
   return scroll
 }
 

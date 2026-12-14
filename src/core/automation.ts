@@ -17,6 +17,7 @@ export type AutomationCommand =
   | { type: 'list' }
   | { type: 'run'; id: string }
   | { type: 'configure'; id: string; schedule: AutomationSchedule }
+  | { type: 'resetSchedule'; id: string }
   | { type: 'decide'; traceId: string; approvalId: string; decision: 'approved' | 'rejected' }
   | AutomationTrigger
 
@@ -31,6 +32,8 @@ export type AutomationRule = {
   needsReview?: boolean
   eventOnly?: boolean
   schedule: AutomationSchedule
+  defaultSchedule?: AutomationSchedule
+  followsDefault?: boolean
   nextAt?: number
   active: number
 }

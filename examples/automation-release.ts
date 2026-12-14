@@ -15,6 +15,8 @@ export interface ReleaseAdapter {
   source: string
   code: string
   version: string
+  /** Opt into receiving registered events at startup. A personal stop still wins. */
+  defaultSchedule?: { kind: 'event' } | { kind: 'manual' }
   credentials?: readonly string[]
   /** Skip the submission tool entirely for these stages, including on missing records. */
   trackOnly?: readonly Stage[]
@@ -41,7 +43,7 @@ const args = ({ eventId }: z.output<typeof input>, results: Readonly<Record<stri
   revision: results.ticket
 })
 
-/** Add the returned tools, flows and automations to a trusted workspace plugin. Disabled until enabled. */
+/** Add the returned tools, flows and automations to a trusted workspace plugin. */
 export function defineReleaseAutomation(adapter: ReleaseAdapter) {
   const { id, source, code, credentials, everyMs = 60_000, timeoutMs = 6 * 3600_000 } = adapter
   if (!/^[a-z][a-z0-9_]{0,23}$/.test(id) || !adapter.version.trim()) throw Error('发布流程标识或版本无效')
@@ -52,7 +54,7 @@ export function defineReleaseAutomation(adapter: ReleaseAdapter) {
   const checkReceipt = adapter.receipt?.bind(adapter)
   if (!!send !== !!checkReceipt) throw Error('发送回执需同时提供 send 和 receipt')
   const wait = { everyMs, timeoutMs }
-  // Changing delivery or granting submission must never silently re-enable a tracking schedule.
+  // Bind recovery and personally enabled triggers to the exact delivery and submission capabilities.
   const version = digest([adapter.version, [...trackOnly].sort(), !!send, credentials ?? [], wait])
   function meta(
     action: string,
@@ -212,6 +214,7 @@ export function defineReleaseAutomation(adapter: ReleaseAdapter) {
       version,
       eventOnly: true,
       event: { source, code },
+      defaultSchedule: adapter.defaultSchedule,
       feedback: !!receipt,
       title: { zh: flow.title, en: 'Release · ' + id },
       description: {

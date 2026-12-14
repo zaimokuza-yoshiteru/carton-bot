@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   Activity,
   ArrowUp,
@@ -24,6 +24,7 @@ import type { Task } from './core/runtime'
 import { last } from './core/runtime'
 import { chatLanding, type ChatSession } from './assistant'
 import { time, Badge, Modal, waitLabel } from './panels'
+import { usePromptFocus } from './focus'
 import { Grok } from './avatars/Grok'
 import { messages } from './i18n'
 import zh from './locales/zh/chat'
@@ -90,12 +91,21 @@ function ParametersForm({
   close: () => void
   fill: (command: string) => void
 }) {
-  const [message, error] = useState<{ field: string } | 'commandTooLong'>()
+  const [message, setMessage] = useState<{ field: string } | 'commandTooLong'>()
+  const errorId = useId()
+  const invalidField = typeof message === 'object' ? message.field : undefined
   return (
     <Modal title={cap.title} close={close}>
       <form
         className="tool-fields"
         autoComplete="off"
+        onChange={(event) => {
+          if (
+            message === 'commandTooLong' ||
+            (event.target instanceof HTMLInputElement && event.target.name === invalidField)
+          )
+            setMessage(undefined)
+        }}
         onSubmit={(event) => {
           event.preventDefault()
           const data = new FormData(event.currentTarget)
@@ -116,11 +126,14 @@ function ParametersForm({
                   args[field.name] = JSON.parse(raw)
               }
             } catch {
-              return error({ field: field.name })
+              setMessage({ field: field.name })
+              const control = event.currentTarget.elements.namedItem(field.name)
+              if (control instanceof HTMLInputElement) control.focus()
+              return
             }
           }
           const command = '/' + cap.name + ' ' + JSON.stringify(args)
-          if (command.length > 1600) return error('commandTooLong')
+          if (command.length > 1600) return setMessage('commandTooLong')
           fill(command)
         }}
       >
@@ -148,6 +161,8 @@ function ParametersForm({
               <input
                 name={name}
                 required={required}
+                aria-invalid={name === invalidField || undefined}
+                aria-describedby={name === invalidField ? errorId : undefined}
                 type={kind === 'integer' || kind === 'number' ? 'number' : 'text'}
                 step={kind === 'integer' ? 1 : 'any'}
                 placeholder={kind === 'json' ? tr('jsonValue') : name}
@@ -156,7 +171,9 @@ function ParametersForm({
           </label>
         ))}
         {message && (
-          <p role="alert">{message === 'commandTooLong' ? tr(message) : tr('invalidJson', message)}</p>
+          <p id={errorId} role="alert">
+            {message === 'commandTooLong' ? tr(message) : tr('invalidJson', message)}
+          </p>
         )}
         <div className="row">
           <small>{tr('editBeforeSending', { level: levelName(cap.level) })}</small>
@@ -174,7 +191,11 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
   const [sending, setSending] = useState('')
   const [chosen, choose] = useState('')
   const [clearing, setClearing] = useState(false)
+  const prompt = usePromptFocus(clearing)
   const [menu, setMenu] = useState(false)
+  const menuId = useId()
+  const picker = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
   const [form, setForm] = useState<Capability>()
   const input = useRef<HTMLTextAreaElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -197,6 +218,29 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
   useEffect(() => {
     if (body.current) body.current.scrollTop = body.current.scrollHeight
   }, [turns.length, sending, pending?.id, thinking])
+  useEffect(() => {
+    if (!menu) return
+    const panel = picker.current!
+    const first =
+      panel.querySelector<HTMLButtonElement>('.capabilities button:enabled') ?? panel.querySelector('button')
+    first?.focus({ preventScroll: true })
+    function dismissOutside(event: Event) {
+      const target = event.target
+      if (target instanceof Node && !panel.contains(target) && !toggle.current?.contains(target))
+        setMenu(false)
+    }
+    document.addEventListener('focusin', dismissOutside)
+    document.addEventListener('pointerdown', dismissOutside)
+    return () => {
+      document.removeEventListener('focusin', dismissOutside)
+      document.removeEventListener('pointerdown', dismissOutside)
+    }
+  }, [menu])
+
+  function closePicker() {
+    setMenu(false)
+    toggle.current?.focus({ preventScroll: true })
+  }
 
   async function send(route: 'ask' | 'clear' | 'decide' = 'ask', payload?: object, question = text.trim()) {
     if (!data || blocked || (route === 'ask' && (!question || !writable))) return
@@ -222,7 +266,7 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
   }
   function select(cap: Capability) {
     if (cap.fields.length) {
-      setMenu(false)
+      if (menu) closePicker()
       setForm(cap)
     } else fill('/' + cap.name)
   }
@@ -270,13 +314,13 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
     </div>
   )
   return (
-    <main className="conversation">
+    <main id="page-start" aria-labelledby="nav-chat" tabIndex={-1} data-focus-anchor className="conversation">
       {form && <ParametersForm cap={form} close={() => setForm(undefined)} fill={fill} />}
       <div
         className="chat-canvas"
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
-            setMenu(false)
+            if (menu) closePicker()
             setClearing(false)
           }
         }}
@@ -286,7 +330,7 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
             <MessagesSquare /> {tr(turns.length ? 'currentChat' : 'newChat')}
           </span>
           {!!turns.length && (
-            <button disabled={blocked || !!pending} onClick={() => setClearing(true)}>
+            <button ref={prompt.trigger} disabled={blocked || !!pending} onClick={() => setClearing(true)}>
               <Plus />
               {tr('newChat')}
             </button>
@@ -295,7 +339,9 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
         {clearing && (
           <div className="new-session">
             {tr('clearPrompt')}
-            <button onClick={() => setClearing(false)}>{tr('cancel')}</button>
+            <button ref={prompt.cancel} onClick={() => setClearing(false)}>
+              {tr('cancel')}
+            </button>
             <button onClick={() => send('clear', {})}>{tr('confirmClear')}</button>
           </div>
         )}
@@ -417,14 +463,16 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
           )}
           <div className="composer">
             {menu && (
-              <div className="cap-menu">
+              <div
+                className="cap-menu"
+                id={menuId}
+                ref={picker}
+                role="group"
+                aria-label={tr('selectCapability')}
+              >
                 <div className="row">
                   <strong>{tr('selectCapability')}</strong>
-                  <button
-                    className="square"
-                    aria-label={tr('closeCapabilities')}
-                    onClick={() => setMenu(false)}
-                  >
+                  <button className="square" aria-label={tr('closeCapabilities')} onClick={closePicker}>
                     <X />
                   </button>
                 </div>
@@ -458,6 +506,8 @@ export function Chat({ session, tasks, inspect, locate, draft: text, setDraft: s
             <div className="row">
               <button
                 className="cap-toggle"
+                ref={toggle}
+                aria-controls={menu ? menuId : undefined}
                 onClick={() => setMenu(!menu)}
                 aria-expanded={menu}
                 disabled={!writable}

@@ -30,6 +30,10 @@ const desktop: DesktopBridge = {
   preview: () => ipcRenderer.invoke('carton:preview'),
   schedule: (enabled, time) => send('schedule', { enabled, time }),
   autoHide: (value) => send('autoHide', value),
+  snap: (value) => send('snap', value),
+  movePet: (value) => {
+    if (companion) send('movePet', value)
+  },
   showPet: () => send('pet'),
   showWorkspace: (id) => send('workspace', id),
   test: (level) => send('test', level),

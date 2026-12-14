@@ -194,15 +194,17 @@ test('日志轮转、重启回读与清理仅影响本程序的五个文件', ()
   const other = join(journal.directory, 'other.jsonl')
   writeFileSync(other, 'keep')
   for (let index = 0; index < 15; index++) {
-    journal.add({
-      v: 1,
-      kind: 'log',
-      level: 'info',
-      source: 'system',
-      time: index,
-      code: 'OK',
-      eventId: 'a'.repeat(1100000)
-    })
+    for (let i = 0; i < 4096; i++)
+      journal.add({
+        v: 1,
+        kind: 'log',
+        level: 'info',
+        source: 'system',
+        time: index,
+        code: 'OK',
+        traceId: 't'.repeat(64),
+        eventId: `event_${index}_${i}`
+      })
     journal.flush()
   }
   assert.equal(readdirSync(journal.directory).length, 6)
@@ -214,6 +216,47 @@ test('日志轮转、重启回读与清理仅影响本程序的五个文件', ()
   restored.flush()
   assert.deepEqual(readdirSync(journal.directory), ['other.jsonl'])
   assert.equal(readFileSync(other, 'utf8'), 'keep')
+})
+
+test('旧日志保留合法步骤、轮询和无事件 ID 的系统摘要，损坏行不会进入诊断', () => {
+  const home = dir()
+  const journal = new Journal(home)
+  const base = { v: 1, level: 'info', source: 'retired', time: 100 }
+  const summary = { ...base, kind: 'log', code: 'POLL_SUMMARY', polls: 3, items: 2147483648, errors: 1 }
+  const poll = { ...base, kind: 'poll', level: 'warn', code: 'DELAYED', eventId: 'poll', count: 0 }
+  const step = { ...row('step'), ...base, op: 'retired.lookup', taskId: 'CB-1', durationMs: 7 }
+  const invalid = [
+    { body: 'private text' },
+    { op: 'private text' },
+    { source: 'private text' },
+    { taskId: 'private text' },
+    { level: 'private text' },
+    { status: 'private text' },
+    { code: 'private text' },
+    { traceId: 'private text' },
+    { eventId: 'a'.repeat(65) },
+    { seq: 0 },
+    { durationMs: -1 },
+    { kind: 'log' },
+    { time: 1.5 }
+  ].map((override) => ({ ...step, ...override }))
+  const lines = [summary, ...invalid, { ...poll, count: -1 }, poll, step]
+  writeFileSync(journal.paths[0], lines.map((item) => JSON.stringify(item)).join('\n'))
+  const restored = new Journal(home)
+  assert.match(restored.error, /损坏/)
+  assert.deepEqual(restored.info().rows, [step, poll, summary])
+})
+
+test('末行被截断后自动写入下一批，重启保留截断前后所有合法行', () => {
+  const home = dir()
+  const old = { v: 1, kind: 'log', level: 'info', source: 'system', time: 0, code: 'OK' } as const
+  writeFileSync(new Journal(home).paths[0], JSON.stringify(old) + '\n{"v":1')
+  const restored = new Journal(home)
+  assert.match(restored.error, /损坏/)
+  assert.deepEqual(restored.recent, [old])
+  for (let time = 1; time <= 128; time++) restored.add({ ...old, time, eventId: 'e' + time })
+  assert.equal(restored.pending.length, 0)
+  assert.deepEqual(new Journal(home).recent, restored.recent)
 })
 
 test('本机 HTTP 接口、接入 SDK、跨站拒绝和清理确认', async () => {

@@ -25,7 +25,7 @@ import {
   type Group,
   type Role
 } from './core/catalog'
-import { Crew, ToolMark } from './Crew'
+import { Crew, ToolMark, ToolMatrix } from './Crew'
 import { active, last, type State, type Task } from './core/runtime'
 import type { Launch } from './simulator/scenarios'
 import { bridge, demoEntry, setDemoMode, read, save } from './client'
@@ -37,7 +37,11 @@ import Network from './Network'
 import { Feed, useRevealSelected } from './shell/Feed'
 import { Navigation, DemoBanner, type Page } from './shell/Navigation'
 import { Logo } from './icons'
-import { Badge, Directory, History, Lab, Modal } from './panels'
+import { History } from './History'
+import { DiagnosticDrawer, type Inspection } from './DiagnosticDrawer'
+import { taskDiagnostics } from './core/diagnosis'
+import type { HistoryQuery } from './core/history'
+import { Badge, Directory, Lab, Modal } from './panels'
 import './styles.css'
 import './space.css'
 import './ink.css'
@@ -61,10 +65,12 @@ import { Companion } from './Companion'
 import { Automation } from './Automation'
 import { UsagePage } from './UsagePage'
 import './activity.css'
+import './records.css'
+import './interactions.css'
 
 const t = messages(zh, en)
 
-type Panel = 'settings' | 'lab' | 'history' | 'directory'
+type Panel = 'settings' | 'lab' | 'directory'
 type Replay = { original: Task; index: number; playing: boolean }
 
 function App({ initial }: { initial: State }) {
@@ -124,6 +130,7 @@ function App({ initial }: { initial: State }) {
     [source, language, groups]
   )
   function toggleDemo() {
+    if (!demo && page === 'history') navigate('workspace')
     setDemoMode(!demo)
     setDemo(!demo)
     setFilter(false)
@@ -144,7 +151,20 @@ function App({ initial }: { initial: State }) {
   }, [frame, demo])
   const [offline, setOffline] = useState(false)
   const [logQuery, setLogQuery] = useState('')
+  const [scope, setScope] = useState<HistoryQuery>({})
+  const [inspection, inspect] = useState<Inspection>()
+  function openHistory(filters: HistoryQuery) {
+    setScope(filters)
+    navigate('history')
+  }
+  function inspectTask(task: Task) {
+    const events = taskDiagnostics(task)
+    const row = events.at(-1)
+    if (row) inspect({ row, events, task })
+    else inspectLogs(task.traceId)
+  }
   function inspectLogs(query = '') {
+    inspect(undefined)
     setLogQuery(query)
     setPanel('settings')
   }
@@ -159,17 +179,21 @@ function App({ initial }: { initial: State }) {
     }
   }, [])
   const [panel, setPanel] = useState<Panel>()
-  const conversation = useConversation(chat || page === 'automation' || panel === 'settings')
+  const conversation = useConversation(chat || page === 'automation' || panel === 'settings' || !!inspection)
   const [node, setNode] = useState('')
   const [replay, setReplay] = useState<Replay>()
   const [lost, setLost] = useState(false)
   const [filter, setFilter] = useState(false)
   function navigate(next: typeof page) {
+    inspect(undefined)
     setPage(next)
     setPanel(undefined)
     setReplay(undefined)
     setReviewId('')
-    if (next === 'usage') setReportDate('')
+  }
+  function play(original: Task) {
+    navigate('workspace')
+    setReplay({ original, index: 0, playing: original.events.length > 1 })
   }
   function locate(id: string) {
     setDemoMode(false)
@@ -228,7 +252,7 @@ function App({ initial }: { initial: State }) {
   const byId = new Map(tasks.map((item) => [item.id, item]))
   const picks = replay ? tasks : (demo ? demoPicks : livePicks).flatMap((id) => byId.get(id) ?? [])
   const selected = new Set(picks.map((item) => item.id))
-  const scroll = useRevealSelected(selected)
+  const scroll = useRevealSelected(selected, page === 'workspace')
   const paused = demo ? hold : !replay && state.paused
   const open = (id = '') => {
     setNode(id)
@@ -236,7 +260,7 @@ function App({ initial }: { initial: State }) {
   }
   function launch(scenario: Launch) {
     setFilter(false)
-    setPanel(undefined)
+    navigate('workspace')
     setLivePicks(['CB-' + state.next, ...selected])
     if (scroll.current) scroll.current.scrollTop = 0
     bridge.send({ type: 'launch', scenario })
@@ -271,14 +295,7 @@ function App({ initial }: { initial: State }) {
           <Logo />
           Carton Bot
         </div>
-        <Navigation
-          page={page}
-          replay={!!replay}
-          simulation={demo}
-          navigate={navigate}
-          history={() => setPanel('history')}
-          directory={() => open('view:matrix')}
-        />
+        <Navigation page={page} simulation={demo} navigate={navigate} />
         <div className="right">
           {monitoring ? (
             <span className={'monitor-state' + (offline ? ' offline' : '')}>
@@ -413,10 +430,21 @@ function App({ initial }: { initial: State }) {
           reviewId={reviewId}
           inspect={inspectLogs}
           locate={locate}
+          history={(traceId) => openHistory({ traceId })}
           showChat={() => navigate('chat')}
         />
+      ) : page === 'history' ? (
+        <History
+          tasks={state.tasks}
+          query={scope}
+          setQuery={setScope}
+          inspect={inspectTask}
+          replay={(original) => play(source.tasks.find((task) => task.id === original.id) ?? original)}
+        />
+      ) : page === 'tools' ? (
+        <ToolMatrix tasks={tasks} select={open} configure={(initial) => setEditor({ initial })} />
       ) : page === 'usage' ? (
-        <UsagePage date={reportDate} pick={setReportDate} inspect={inspectLogs} />
+        <UsagePage history={openHistory} date={reportDate} pick={setReportDate} inspect={inspectLogs} />
       ) : chat ? (
         <Chat
           draft={draft}
@@ -431,7 +459,7 @@ function App({ initial }: { initial: State }) {
           }}
         />
       ) : (
-        <main>
+        <main id="page-start" aria-labelledby="nav-workspace" tabIndex={-1} data-focus-anchor>
           <div className="canvas">
             <Network
               selectedIds={selected}
@@ -543,48 +571,58 @@ function App({ initial }: { initial: State }) {
       )}
       {!editor && panel && (
         <Modal
+          key={panel}
           title={
             panel === 'lab'
               ? t('lab')
               : panel === 'directory'
-                ? node === 'view:matrix'
-                  ? t('tools')
-                  : node.startsWith('stage')
-                    ? t('stage')
-                    : t('groups')
+                ? node.startsWith('stage')
+                  ? t('stage')
+                  : t('groups')
                 : t(panel)
           }
           close={() => setPanel(undefined)}
           wide={!/^stage[0-6]$/.test(node) || panel !== 'directory'}
         >
           {panel === 'settings' && (
-            <Settings traceId={logQuery} session={chatLanding ? conversation : undefined} />
-          )}
-          {panel === 'lab' && <Lab launch={launch} remaining={30 - running} />}
-          {panel === 'history' && (
-            <History
-              tasks={state.tasks}
-              replay={(original) => {
-                setPanel(undefined)
-                setPage('workspace')
-                setReplay({
-                  original: source.tasks.find((task) => task.id === original.id) ?? original,
-                  index: 0,
-                  playing: original.events.length > 1
-                })
-              }}
+            <Settings
+              inspect={inspect}
+              inspectTask={inspectTask}
+              traceId={logQuery}
+              session={chatLanding ? conversation : undefined}
             />
           )}
+          {panel === 'lab' && <Lab launch={launch} remaining={30 - running} />}
           {panel === 'directory' && (
             <Directory
               id={node}
               select={setNode}
+              showMatrix={() => navigate('tools')}
               tasks={tasks}
               configure={(initial) => setEditor({ initial })}
               launch={monitoring || demo || replay || paused || running >= 30 ? undefined : launch}
             />
           )}
         </Modal>
+      )}
+      {inspection && (
+        <DiagnosticDrawer
+          inspection={inspection}
+          live={state.tasks}
+          session={chatLanding ? conversation : undefined}
+          close={() => inspect(undefined)}
+          openTrace={(task) => {
+            const current = state.tasks.find((item) => item.traceId === task.traceId)
+            if (current) locate(current.id)
+            else play(task)
+          }}
+          usage={(date) => {
+            navigate('usage')
+            setReportDate(date)
+          }}
+          logs={page === 'history' && !panel && !inspection.task?.imported ? inspectLogs : undefined}
+          showChat={() => navigate('chat')}
+        />
       )}
     </div>
   )

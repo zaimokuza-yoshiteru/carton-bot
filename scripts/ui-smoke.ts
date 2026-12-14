@@ -68,7 +68,9 @@ async function checkRoleViews(browser: Browser) {
         assert.equal(recent.length, 1)
         assert.ok(recent[0].includes(view.titles[index]))
         await page.keyboard.press('Escape')
+        await page.locator('.matrix .cell:focus-visible').waitFor()
       }
+      await page.locator('header nav button').first().click()
     }
     assert.deepEqual(
       service.monitor.tasks.get(trace)?.events.map((event) => event.op),
@@ -158,7 +160,8 @@ async function main() {
     assert.equal(new Set(surfaces).size, 1)
     assert.ok(await page.locator('.group-pane').evaluate((el) => el.scrollWidth <= el.clientWidth))
     await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
+    await page.locator('.matrix .configure:focus-visible').waitFor()
+    await press('工作台')
     const teams = reporter('teams_feed')
     const outlook = reporter('outlook_feed')
     const runner = reporter('tool_runner')

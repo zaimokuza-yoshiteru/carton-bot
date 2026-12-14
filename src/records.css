@@ -1,0 +1,330 @@
+.history-panel > p {
+  font-size: 13px;
+  margin: 10px 0 14px;
+  color: var(--field-muted);
+}
+.archive-search,
+.archive-pager,
+.archive-scope,
+.archive-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.archive-search .search {
+  flex: 1;
+  min-width: 0;
+}
+.archive-search > input {
+  max-width: 48%;
+}
+.archive-scope,
+.archive-pager {
+  font-size: 13px;
+  margin-top: 10px;
+  color: var(--field-muted);
+}
+.archive-scope code {
+  overflow-wrap: anywhere;
+}
+.archive-scope button,
+.archive-fallback button {
+  padding: 5px 8px;
+  color: var(--accent);
+  background: var(--pale);
+  font-size: 13px;
+}
+.archive-scope button {
+  margin-left: auto;
+  flex: none;
+}
+.archive-scope svg,
+.archive-fallback svg {
+  width: 16px;
+  height: 16px;
+}
+.archive-pager span {
+  margin-right: auto;
+}
+.archive-entry {
+  border-bottom: 1px solid var(--border);
+}
+.archive-entry button {
+  border-bottom: 0;
+  border-radius: 10px;
+}
+.archive-entry .archive-play {
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+}
+.archive-play > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.archive-play > svg,
+.archive-play .badge,
+.replay-link {
+  flex: none;
+}
+.archive-play > div p {
+  color: var(--field-muted);
+}
+.archive-play > div b {
+  color: var(--field-focus);
+  font-weight: 550;
+}
+.app .archive-play .archive-code,
+.history-panel [role='alert'] {
+  color: var(--red);
+}
+.archive-entry .archive-inspect {
+  padding: 9px;
+  color: var(--field-muted);
+}
+.history .archive-inspect svg:first-child {
+  width: 18px;
+  height: 18px;
+}
+.archive-fallback {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.daily-links {
+  flex-wrap: wrap;
+}
+.diagnostic-row {
+  cursor: pointer;
+}
+.diagnostic-row .inspect-row {
+  text-align: left;
+  font-size: 13px;
+  padding: 0;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
+}
+.diagnostic-row .inspect-row svg {
+  flex: none;
+  color: var(--field-muted);
+}
+@media (hover: hover) {
+  .diagnostic-row:hover .inspect-row {
+    color: var(--field-focus);
+  }
+}
+.diagnostic-row .inspect-row:focus-visible,
+.diagnostic-row .business-label {
+  color: var(--field-focus);
+}
+.diagnostic-row .business-label {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+}
+.app dialog.diagnosis-sheet {
+  position: fixed;
+  margin: auto 0 auto auto;
+  padding: 0;
+  width: min(458px, 100vw);
+  height: 100dvh;
+  scroll-padding-top: 64px;
+  max-height: 100dvh;
+  max-width: 100vw;
+  border-radius: 20px 0 0 20px;
+  background: var(--surface, #fff);
+  overscroll-behavior: contain;
+  font-size: 14px;
+  box-shadow: -10px 0 50px #17110a24;
+}
+.diagnosis-sheet::backdrop {
+  background: #17151340;
+  backdrop-filter: blur(1px);
+}
+.sheet-content {
+  min-height: 100%;
+  padding: 0 24px 28px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.sheet-heading {
+  position: sticky;
+  top: 0;
+  padding: 15px 0 12px;
+  background: var(--surface, #fff);
+  z-index: 1;
+}
+.sheet-heading h3 {
+  font-size: 17px;
+}
+.sheet-status {
+  display: grid;
+  gap: 5px;
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--pale);
+  color: var(--accent);
+}
+.sheet-status.error,
+.sheet-status.warn {
+  --tone: var(--red);
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  color: var(--tone);
+}
+.sheet-status.warn {
+  --tone: var(--field-focus);
+}
+.sheet-status strong {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+.sheet-status small,
+.sheet-status code,
+.sheet-content dt,
+.sheet-events time {
+  color: var(--field-muted);
+  font-size: 12px;
+}
+.sheet-content dl {
+  margin: 20px 0 16px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px 20px;
+  align-items: baseline;
+}
+.sheet-content dd {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-content dd code {
+  font-size: 12px;
+}
+.sheet-content .copy-trace {
+  display: inline-flex;
+  padding: 5px;
+  vertical-align: middle;
+}
+.sheet-content button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.diagnosis-body,
+.sheet-events,
+.sheet-confirm {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.sheet-content p {
+  line-height: 1.7;
+  color: var(--secondary, #514d43);
+  font-size: 14px;
+}
+.sheet-content h4 {
+  margin: 12px 0 5px;
+  font-size: 14px;
+}
+.sheet-events h4 {
+  margin: 0 0 8px;
+}
+.sheet-content [role='alert'] {
+  color: var(--red);
+}
+.sheet-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+.sheet-actions button,
+.diagnosis-body button {
+  padding: 7px 11px;
+  font-size: 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.sheet-actions button:first-child {
+  background: var(--pale);
+  color: var(--accent);
+  border-color: transparent;
+}
+.sheet-events button {
+  width: 100%;
+  padding: 11px 8px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  font-size: 12px;
+  border-radius: 10px;
+  text-align: left;
+}
+.sheet-events time {
+  font-variant-numeric: tabular-nums;
+}
+.sheet-events button[aria-current='true'] {
+  background: var(--pale);
+  font-weight: 650;
+}
+.sheet-events i {
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--green);
+}
+.sheet-events .error {
+  background: var(--red);
+}
+.sheet-events .warn {
+  background: var(--field-focus);
+}
+.sheet-events svg {
+  color: var(--field-muted);
+}
+@media (max-width: 600px) {
+  .archive-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .archive-search .search {
+    grid-column: 1/-1;
+  }
+  .archive-search > input {
+    max-width: 100%;
+    width: 100%;
+  }
+  .archive-entry .archive-play {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .archive-play > div {
+    grid-column: 1/-1;
+  }
+  .archive-play .replay-link {
+    display: flex;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .archive-play .badge {
+    margin-left: 0;
+    justify-self: start;
+  }
+  .archive-play > svg {
+    display: none;
+  }
+  .archive-play strong {
+    font-size: 14px;
+  }
+  .archive-entry {
+    gap: 3px;
+  }
+  .sheet-content {
+    padding-inline: 16px;
+  }
+  .app dialog.diagnosis-sheet {
+    border-radius: 0;
+  }
+}

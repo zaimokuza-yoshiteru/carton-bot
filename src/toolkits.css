@@ -14,11 +14,21 @@
 .kit-stack .stack-layer:first-child {
   fill: color-mix(in srgb, currentColor 15%, var(--void));
 }
-.kit-stack .station-target:is(:hover, :focus-visible, [aria-expanded='true']) .stack-layer {
-  transform: translateY(-3px);
-}
-.kit-stack .station-target:is(:hover, :focus-visible, [aria-expanded='true']) .stack-layer:first-child {
-  transform: translateY(-6px);
+@media (prefers-reduced-motion: no-preference) {
+  .kit-stack .station-target:is(:focus-visible, [aria-expanded='true']) {
+    --stack-lift: -3px;
+  }
+  @media (hover: hover) {
+    .kit-stack .station-target:hover {
+      --stack-lift: -3px;
+    }
+  }
+  .kit-stack .stack-layer {
+    transform: translateY(var(--stack-lift, 0px));
+  }
+  .kit-stack .stack-layer:first-child {
+    transform: translateY(calc(2 * var(--stack-lift, 0px)));
+  }
 }
 .kit-stack .stack-counter {
   fill: color-mix(in srgb, currentColor 11%, var(--void));
@@ -30,7 +40,7 @@
   font-variant-numeric: tabular-nums;
   fill: color-mix(in srgb, currentColor 65%, var(--ink-map));
 }
-.kit-stack .station-target[aria-expanded='true'] .tool-label {
+.station-target[aria-expanded='true'] .tool-label {
   stroke: currentColor;
   stroke-width: 2;
 }
@@ -146,14 +156,15 @@
   stroke: color-mix(in srgb, currentColor 27%, var(--lines));
   stroke-width: 1.35;
 }
-.kit-station:is(.chosen, .busy) .kit-bg,
-.kit-surface:hover .kit-bg {
+.kit-station:is(.chosen, .busy) .kit-bg {
   stroke: currentColor;
   stroke-width: 1.8;
 }
-.kit-surface:focus-visible .kit-bg {
-  stroke: var(--ink-map);
-  stroke-width: 2;
+@media (hover: hover) {
+  .kit-surface:hover .kit-bg {
+    stroke: currentColor;
+    stroke-width: 1.8;
+  }
 }
 .kit-surface text {
   fill: color-mix(in srgb, currentColor 55%, var(--ink-map));
@@ -195,12 +206,8 @@
   stroke-width: 1.8;
 }
 .kit-tool.picked .kit-chip {
+  fill: color-mix(in srgb, currentColor 21%, var(--void));
   stroke-width: 2.6;
-}
-.kit-tool .station-target:is(:hover, :focus-visible) .kit-chip {
-  stroke: var(--ink-map);
-  stroke-width: 2;
-  stroke-dasharray: none;
 }
 .kit-node .job-tag text {
   font-size: 14px;
@@ -262,10 +269,6 @@
     transition: none;
   }
 }
-.network .kit-switch button[aria-pressed='true']:hover {
-  color: var(--void);
-  background: var(--ink-map);
-}
 .network.enlarged {
   position: fixed;
   inset: 0;
@@ -291,9 +294,9 @@
   border-radius: 7px;
 }
 .spread .zoom .find-tool[aria-expanded='true'] {
-  background: var(--selected);
+  background-color: var(--selected);
 }
-.spread .kit-tool .station-target:focus .kit-chip {
+.spread .station-target[data-located]:focus:not(:focus-visible) .kit-chip {
   fill: color-mix(in srgb, currentColor 20%, var(--void));
   stroke: currentColor;
   stroke-width: 2.6;

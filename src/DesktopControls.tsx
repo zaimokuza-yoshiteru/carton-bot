@@ -148,15 +148,11 @@ export function DesktopControls({
               </span>
               <ChevronRight />
             </button>
-            {(['autoHide', 'enabled', 'progress'] as const).map((key) => (
+            {(['snap', 'autoHide', 'enabled', 'progress'] as const).map((key) => (
               <div className="alert-option" key={key}>
                 <div>
                   <strong>{t(key)}</strong>
-                  <small>
-                    {t(
-                      key === 'enabled' ? 'enabledHint' : key === 'autoHide' ? 'autoHideHint' : 'progressHint'
-                    )}
-                  </small>
+                  <small>{t(`${key}Hint`)}</small>
                 </div>
                 <button
                   role="switch"

@@ -242,7 +242,11 @@ export default function Network({
     const kit = boxes?.find((box) => box.tools.some((tool) => tool.id === id))
     if (!kit) return
     const target = drawing.current?.querySelector<SVGGElement>('[data-tool="' + id + '"] .station-target')
-    target?.focus({ preventScroll: true })
+    // A pointer search also needs a visible result. Ordinary clicks should not leave one behind.
+    if (target) {
+      target.dataset.located = 'true'
+      target.focus({ preventScroll: true })
+    }
     focusBox(kit, id)
   }
   function focusBox(kit: KitBox, id?: string) {

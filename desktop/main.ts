@@ -7,7 +7,6 @@ import { pathToFileURL } from 'node:url'
 import type { ReviewEvent } from './alerts'
 import type { DailyReport } from '../src/core/usage-report'
 import { desktopHost, secureWindow } from './host'
-import { defaultTeam } from '../workspace/settings'
 import { createRuntime, initialState, type Command, type State } from '../src/core/runtime'
 import { startDemo, startWorkspace } from '../workspace/start'
 import { defaultHome } from '../local/registry'
@@ -79,14 +78,13 @@ async function openWindow() {
   })
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   secureWindow(win)
-  function attach(page: string, retained?: (id: string) => boolean, daily?: () => DailyReport) {
-    const host = desktopHost(
-      win,
-      page,
-      simulator || demo ? undefined : defaultTeam().noticeLabels,
-      retained,
-      daily
-    )
+  function attach(
+    page: string,
+    retained?: (id: string) => boolean,
+    daily?: () => DailyReport,
+    labels?: Parameters<typeof desktopHost>[2]
+  ) {
+    const host = desktopHost(win, page, labels, retained, daily)
     app.on('second-instance', (_event, argv) =>
       argv.includes('--pet') ? void host.showPet() : host.showWorkspace()
     )
@@ -134,7 +132,8 @@ async function openWindow() {
   const host: ReturnType<typeof desktopHost> = attach(
     server.url + '/',
     (id) => [...server.monitor.tasks.values()].some((task) => task.id === id),
-    () => server.monitor.daily()
+    () => server.monitor.daily(),
+    server.noticeLabels
   )
   forwardReview = host.approval
   for (const event of initialReviews) host.approval(event)

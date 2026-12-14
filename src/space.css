@@ -70,12 +70,6 @@
   color: var(--void);
   background: var(--ink-map);
 }
-.switch button:not([aria-pressed='true']):hover,
-.map-actions button:hover,
-.zoom button:hover {
-  color: var(--ink-map);
-  background: var(--selected);
-}
 .zoom button:nth-child(4) {
   border-color: var(--lines);
 }
@@ -217,13 +211,9 @@
   }
 }
 .station-target,
-.command-core,
+.command-core .focus-ring,
 .job-tag {
   cursor: pointer;
-  outline: none;
-}
-.drawing g:focus {
-  outline: none;
 }
 .station text,
 .command-core text {
@@ -242,8 +232,13 @@
 .busy .worker-halo {
   opacity: 0.29;
 }
-.station-target:hover .worker-halo {
+.station-target:focus-visible .worker-halo {
   opacity: 0.45;
+}
+@media (hover: hover) {
+  .station-target:hover .worker-halo {
+    opacity: 0.45;
+  }
 }
 .ground {
   fill: #403521;
@@ -269,9 +264,11 @@
 .live .paper-toy {
   animation: step-to 2.3s ease-in-out infinite;
 }
-.station-target:hover .paper-toy {
-  animation: none;
-  transform: translateY(-7px) rotate(4deg);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .station-target:hover .paper-toy {
+    animation: none;
+    transform: translateY(-7px) rotate(4deg);
+  }
 }
 @keyframes step-to {
   0%,
@@ -365,10 +362,6 @@
 .busy .worker-tag path {
   stroke: var(--void);
 }
-.station-target:is(:hover, :focus-visible) :is(.tool-label, .worker-tag rect) {
-  stroke: var(--ink-map);
-  stroke-width: 2;
-}
 .job-tag rect {
   fill: currentColor;
   stroke: var(--void);
@@ -381,9 +374,8 @@
   fill: var(--void);
   text-anchor: middle;
 }
-.job-tag:is(:hover, :focus-visible, [aria-pressed='true']) rect {
-  stroke: var(--ink-map);
-  stroke-width: 2;
+.job-tag:is([aria-pressed='true'], [aria-expanded='true']) rect {
+  fill: var(--ink-map);
 }
 .command-core {
   color: var(--ink-map);
@@ -398,13 +390,57 @@
   pointer-events: none;
 }
 .command-core .focus-ring {
-  outline: none;
   pointer-events: all;
+}
+@media (hover: hover) {
+  .focus-ring:hover {
+    opacity: 0.45;
+  }
+  .station-target:hover :is(.tool-label, .worker-tag rect, .kit-chip),
+  .job-tag:hover rect {
+    stroke: var(--ink-map);
+    stroke-width: 2;
+    stroke-dasharray: none;
+  }
 }
 .focus-ring:focus-visible {
   opacity: 1;
-  stroke-width: 2;
-  stroke-dasharray: 3 4;
+}
+/* Outline each interactive shape, not the SVG group whose box includes labels and halos. */
+.drawing :is(.station-target, .kit-surface, .job-tag, .focus-ring):focus-visible {
+  outline: none;
+}
+.drawing .station-target:focus-visible :is(.tool-label, .worker-tag rect, .kit-chip),
+.drawing .kit-surface:focus-visible .kit-bg,
+.drawing .job-tag:focus-visible rect,
+.drawing .focus-ring:focus-visible {
+  stroke: var(--focus-ring);
+  stroke-width: 2.5px;
+  stroke-dasharray: none;
+  vector-effect: non-scaling-stroke;
+}
+@media (forced-colors: active) {
+  .network .drawing {
+    --void: Canvas;
+    --ink-map: CanvasText;
+    --panel: Canvas;
+    --lines: ButtonText;
+    --controls: CanvasText;
+    --crease: GrayText;
+  }
+  .drawing .station,
+  .drawing .thread {
+    color: CanvasText;
+  }
+  .drawing .job-tag:is([aria-pressed='true'], [aria-expanded='true']) rect {
+    fill: Highlight;
+  }
+  .drawing .job-tag:is([aria-pressed='true'], [aria-expanded='true']):focus-visible rect {
+    stroke: CanvasText;
+  }
+  .drawing .job-tag:is([aria-pressed='true'], [aria-expanded='true']) text {
+    fill: HighlightText;
+  }
 }
 .ripples circle {
   animation: pulse-out 3.65s ease-out infinite;
@@ -881,10 +917,6 @@ nav button.active::after {
 }
 .right .primary:disabled {
   display: none;
-}
-.demo-button[aria-pressed='true']:hover {
-  background: #494842;
-  color: white;
 }
 .desk {
   margin-top: 18px;

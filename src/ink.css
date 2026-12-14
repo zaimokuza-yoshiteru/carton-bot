@@ -43,27 +43,14 @@
     ) {
     color: var(--secondary);
   }
-  &
-    :is(
-      button:not(:disabled):hover,
-      .buttons button:first-child,
-      .confirmation,
-      .pop,
-      .crew-tabs button,
-      h3 span,
-      .feed-nav button span
-    ) {
-    background: var(--panel-dark);
+  & :is(.buttons button:first-child, .confirmation, .pop, .crew-tabs button, h3 span, .feed-nav button span) {
+    background-color: var(--panel-dark);
     border-color: var(--border);
     color: var(--ink);
   }
   & :is(.primary, .demo-button[aria-pressed='true'], .feed-nav button[aria-pressed='true'] span) {
     color: #2e2519;
-    background: #eed9b9;
-  }
-  & :is(.primary, .demo-button[aria-pressed='true']):not(:disabled):hover {
-    background: #fff0d9;
-    color: #18171a;
+    background-color: #eed9b9;
   }
   & .demo-button {
     border-color: #4d4b47;
@@ -72,7 +59,7 @@
     box-shadow: 0 0 0 4px #2e3e32;
     background: #93c9a2;
   }
-  & :is(nav button.active, .feed-nav button[aria-pressed='true'], .station-target:hover) {
+  & :is(nav button.active, .feed-nav button[aria-pressed='true']) {
     color: var(--ink);
   }
   & .trace:not(:last-child)::before {
@@ -80,7 +67,7 @@
   }
   & .tasklist button.chosen {
     border-color: var(--tone);
-    background: color-mix(in srgb, var(--tone) 15%, var(--surface));
+    background-color: color-mix(in srgb, var(--tone) 15%, var(--surface));
   }
   &
     :is(
@@ -89,7 +76,7 @@
       .tree button[aria-pressed='true'],
       .crew-tabs button[aria-pressed='true']
     ) {
-    background: color-mix(in srgb, var(--tone, var(--role, #aaa)) 20%, var(--surface));
+    background-color: color-mix(in srgb, var(--tone, var(--role, #aaa)) 20%, var(--surface));
     color: color-mix(in srgb, var(--tone, var(--role, #aaa)), white 39%);
   }
   & .crew-tabs button[aria-pressed='true'] {
@@ -115,7 +102,7 @@
     color: var(--red);
   }
   & .track.chosen {
-    background: color-mix(in srgb, var(--tone) 14%, var(--surface));
+    background-color: color-mix(in srgb, var(--tone) 14%, var(--surface));
   }
   & .track .here b {
     outline-color: var(--surface);
@@ -136,8 +123,5 @@
   }
   & .badge:not(.running) i {
     background: currentColor;
-  }
-  & .command-core .focus-ring {
-    outline: none;
   }
 }

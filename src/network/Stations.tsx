@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type PointerEvent } from 'react'
+import { useState, type CSSProperties, type FocusEvent, type PointerEvent } from 'react'
 import { roles, type Role } from '../core/catalog'
 import { active, last, type Status, type Task } from '../core/runtime'
 import { signal, workload } from '../core/traffic'
@@ -94,7 +94,24 @@ export function Stations({
   open,
   choose
 }: Props) {
-  const [hoverRole, setHoverRole] = useState<Role>()
+  const [pointed, setPointed] = useState<Role>()
+  const [focused, setFocused] = useState<Role>()
+  // Moving the pointer away must not clear the path still followed with the keyboard.
+  const hoverRole = pointed ?? focused
+  function highlight(role?: Role) {
+    return {
+      onPointerEnter(event: PointerEvent) {
+        if (event.pointerType !== 'touch') setPointed(role)
+      },
+      onPointerLeave: () => setPointed(undefined),
+      onFocus(event: FocusEvent<SVGGElement>) {
+        if (!event.target.matches(':focus-visible')) return
+        setPointed(undefined)
+        setFocused(role)
+      },
+      onBlur: () => setFocused(undefined)
+    }
+  }
   // Draw links behind every station, sharing the exact same snapshot and highlights.
   const scene = nodes.map((node) => {
     const { members, role } = node
@@ -141,6 +158,7 @@ export function Stations({
               transform={coords(point)}
               className={'station kit-station' + (busy ? ' busy' : '') + (primary ? ' chosen' : '')}
               style={{ '--role': tone } as CSSProperties}
+              {...highlight(node.role)}
             >
               <KitNode
                 kit={node.kit}
@@ -152,7 +170,6 @@ export function Stations({
                 open={open}
                 choose={choose}
                 focusKit={() => open(node.id)}
-                onHover={setHoverRole}
               />
             </g>
           )
@@ -174,6 +191,7 @@ export function Stations({
             transform={coords(point)}
             data-role={node.role}
             style={{ '--role': tone } as CSSProperties}
+            {...highlight(node.role)}
             className={
               'station' +
               (node.stack ? ' kit-stack' : '') +
@@ -196,10 +214,6 @@ export function Stations({
                   open(node.id)
                 }
               }}
-              onPointerEnter={() => setHoverRole(node.role)}
-              onPointerLeave={() => setHoverRole(undefined)}
-              onFocus={() => setHoverRole(node.role)}
-              onBlur={() => setHoverRole(undefined)}
               onPointerDown={(event) => start(event, node.id)}
             >
               <title>

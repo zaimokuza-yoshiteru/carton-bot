@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, Eye, FileVideo, LockKeyhole, Upload, X } from 'lucide-react'
 import { Modal } from '../panels'
+import { usePromptFocus } from '../focus'
 import { messages } from '../i18n'
 import zh from '../locales/zh/pet'
 import en from '../locales/en/pet'
@@ -89,6 +90,7 @@ export function PetSetup({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'checking' | 'saving' | ''>('')
   const [confirming, setConfirming] = useState(false)
+  const prompt = usePromptFocus(confirming)
   const [preview, setPreview] = useState<Mode>('idle')
   const defaultInput = useRef<HTMLInputElement>(null)
   const labels = useId()
@@ -224,7 +226,7 @@ export function PetSetup({
         <div className="clip-actions">
           {confirming ? (
             <>
-              <button autoFocus onClick={cancel} disabled={!!busy}>
+              <button ref={prompt.cancel} onClick={cancel} disabled={!!busy}>
                 {t('keep')}
               </button>
               <button className="clip-delete" disabled={!!busy} onClick={() => persist({})}>
@@ -235,6 +237,7 @@ export function PetSetup({
             <>
               {clips.idle && (
                 <button
+                  ref={prompt.trigger}
                   className="clip-remove"
                   disabled={!!busy}
                   onClick={() => {

@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Journal } from './journal'
+import { History, historyQuery, type HistoryProvider } from './history'
 import { Ledger } from './ledger'
 import { InputError, Monitor } from './monitor'
 import { defaultHome, loadRegistry, root, type RegistryOptions } from './registry'
@@ -13,6 +14,8 @@ export interface Extension {
   demo?: boolean
   registry: unknown
   teamRegistry?: unknown
+  history?: HistoryProvider
+  errorCatalog?: unknown
   attach?(monitor: Monitor): void
   trigger?(input: unknown): unknown
   handle(path: string, input: unknown, monitor: Monitor, language: 'zh' | 'en'): Promise<unknown>
@@ -69,7 +72,21 @@ export async function start({
   const access = extension ? randomBytes(32).toString('hex') : undefined
   const journal = new Journal(home)
   const ledger = new Ledger(join(home, 'usage.sqlite'))
-  const monitor = new Monitor(registry, journal, { template, registryOrigin, demo: extension?.demo }, ledger)
+  let history: History | undefined
+  try {
+    history = new History(join(home, 'history.sqlite'), ledger, registry)
+  } catch {
+    // History is optional. Keep the dashboard, event ingestion and execution available.
+  }
+  const monitor = new Monitor(
+    registry,
+    journal,
+    { template, registryOrigin, demo: extension?.demo },
+    ledger,
+    history
+  )
+  if (!history) monitor.system('HISTORY_UNAVAILABLE', 'warn')
+  const imports = new AbortController()
   let host: string
   let closing: Promise<void> | undefined
   const server = createServer({ requestTimeout: 10000, headersTimeout: 8000 }, async (request, response) => {
@@ -111,7 +128,22 @@ export async function start({
       }
       if (request.headers['x-carton-client'] !== 'dashboard') return send(404, { code: 'NOT_FOUND' })
       if (request.method === 'GET') {
-        if (path === '/api/catalog') return send(200, { tools: registry.tools, template, registryOrigin })
+        if (path === '/api/catalog')
+          return send(200, {
+            tools: registry.tools,
+            template,
+            registryOrigin,
+            errorCatalog: extension?.errorCatalog
+          })
+        if (path === '/api/history') {
+          const query = historyQuery(url.searchParams)
+          if (!history) throw new InputError('HISTORY_UNAVAILABLE', 503)
+          try {
+            return send(200, history.list(query))
+          } catch {
+            throw new InputError('HISTORY_UNAVAILABLE', 503)
+          }
+        }
         if (path === '/api/state') {
           const snapshot = monitor.snapshot(
             url.searchParams.get('session'),
@@ -165,6 +197,7 @@ export async function start({
       server.listen(port, '127.0.0.1', resolveListen)
     })
   } catch (error) {
+    history?.close()
     ledger.close()
     throw error
   }
@@ -181,18 +214,21 @@ export async function start({
   const close = () =>
     (closing ??= (async () => {
       clearInterval(timer)
+      imports.abort()
       // Stop accepting work, then interrupt workflows that may be keeping an HTTP request open.
       const drained = new Promise<void>((done) => server.close(() => done()))
       try {
         await extension?.close?.()
       } finally {
         await drained
+        history?.close()
         ledger.close()
         journal.flush()
       }
     })())
   try {
     extension?.attach?.(monitor)
+    if (extension?.history) void history?.load(extension.history, monitor, imports.signal)
   } catch (error) {
     await close()
     throw error

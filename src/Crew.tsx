@@ -1,5 +1,8 @@
 import { monitoring, templateEnabled } from './monitor'
 import { useId, useState } from 'react'
+import { ActivityPage } from './shell/ActivityPage'
+import zhApp from './locales/zh/app'
+import enApp from './locales/en/app'
 import {
   AlarmClock,
   BookOpen,
@@ -45,6 +48,7 @@ import zh from './locales/zh/network'
 import en from './locales/en/network'
 
 const t = messages(zh, en)
+const appText = messages(zhApp, enApp)
 
 const icons: Record<string, LucideIcon> = {
   teams: MessagesSquare,
@@ -161,6 +165,7 @@ function ToolTree({
 }
 
 export type DeskProps = {
+  showMatrix: () => void
   configure: (role?: Role) => void
   id: string
   tasks: Task[]
@@ -197,11 +202,9 @@ const modes = [
   'inUse'
 ] as const
 
-export function CrewDesk({ id, tasks, select, launch, configure }: DeskProps) {
+export function ToolMatrix({ tasks, select, configure }: Pick<DeskProps, 'tasks' | 'select' | 'configure'>) {
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<(typeof modes)[number]>('allTools')
-  if (id !== 'view:matrix')
-    return <ToolDetails id={id} tasks={tasks} select={select} launch={launch} configure={configure} />
   const counts = new Map<string, number>()
   for (const task of tasks.filter(active)) {
     const current = pathFor(task, false).at(-1)
@@ -221,109 +224,117 @@ export function CrewDesk({ id, tasks, select, launch, configure }: DeskProps) {
     ...roleIds.map((role) => entries.filter((tool) => roleOf(tool) === role).length)
   )
   return (
-    <div className="matrix">
-      <button className="configure" onClick={() => configure()}>
-        <Settings2 />
-        {t('configureGroups')}
-      </button>
-      <div className="matrix-toolbar">
-        <div className="matrix-filters">
-          {modes
-            .filter((option) => option !== 'planned' || templateEnabled || sets.planned.length > 0)
-            .map((option) => (
-              <button key={option} aria-pressed={mode === option} onClick={() => setMode(option)}>
-                {t(option)}
-                <span>{toolCount(sets[option])}</span>
-              </button>
-            ))}
-        </div>
-        <label className="search">
-          <Search />
-          <input
-            type="search"
-            aria-label={t('searchMatrix')}
-            placeholder={t('matrixPlaceholder')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      </div>
-      <div className="matrix-body" style={{ '--columns': columns } as React.CSSProperties}>
-        {!entries.length && <p className="empty">{t('matrixEmpty')}</p>}
-        {roleIds.map((role) => {
-          const tools = toolsFor(role).filter((tool) => entries.includes(tool))
-          if (
-            !tools.length &&
-            (!templateEnabled || mode !== 'allTools' || query.trim() || toolsFor(role).length)
-          )
-            return null
-          return (
-            <div
-              className="matrix-row"
-              key={role}
-              role="group"
-              aria-label={roles[role].title}
-              style={{ '--role': roles[role].tone } as React.CSSProperties}
-            >
-              <button className="matrix-role" onClick={() => select('role:' + role)}>
-                <Crew role={role} size={38} />
-                {roles[role].title}
-              </button>
-              {!tools.length && (
-                <button className="empty-kit" onClick={() => configure(role)}>
-                  {t('addTool')}
+    <ActivityPage
+      className="matrix"
+      title={appText('tools')}
+      hint={t('matrixHint')}
+      actions={
+        <button className="configure" onClick={() => configure()}>
+          <Settings2 />
+          {t('configureGroups')}
+        </button>
+      }
+    >
+      <section className="activity-card">
+        <div className="matrix-toolbar">
+          <div className="matrix-filters">
+            {modes
+              .filter((option) => option !== 'planned' || templateEnabled || sets.planned.length > 0)
+              .map((option) => (
+                <button key={option} aria-pressed={mode === option} onClick={() => setMode(option)}>
+                  {t(option)}
+                  <span>{toolCount(sets[option])}</span>
                 </button>
-              )}
-              {tools.map((tool) => {
-                const count = counts.get(tool.id)
-                const type = t(tool.planned ? 'planned' : tool.workflow ? 'flowType' : available)
-                return (
-                  <button
-                    className={'cell' + (tool.planned ? ' planned' : '') + (count ? ' occupied' : '')}
-                    key={tool.id}
-                    title={tool.name + ' · ' + type + ' · ' + tool.description}
-                    aria-label={tool.name + ' · ' + type}
-                    onClick={() => select(tool.id)}
-                  >
-                    {tool.workflow && <Workflow />}
-                    <span>{tool.name}</span>
-                    {!!count && <b>{count}</b>}
+              ))}
+          </div>
+          <label className="search">
+            <Search />
+            <input
+              type="search"
+              aria-label={t('searchMatrix')}
+              placeholder={t('matrixPlaceholder')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="matrix-body" style={{ '--columns': columns } as React.CSSProperties}>
+          {!entries.length && <p className="empty">{t('matrixEmpty')}</p>}
+          {roleIds.map((role) => {
+            const tools = toolsFor(role).filter((tool) => entries.includes(tool))
+            if (
+              !tools.length &&
+              (!templateEnabled || mode !== 'allTools' || query.trim() || toolsFor(role).length)
+            )
+              return null
+            return (
+              <div
+                className="matrix-row"
+                key={role}
+                role="group"
+                aria-label={roles[role].title}
+                style={{ '--role': roles[role].tone } as React.CSSProperties}
+              >
+                <button className="matrix-role" onClick={() => select('role:' + role)}>
+                  <Crew role={role} size={38} />
+                  {roles[role].title}
+                </button>
+                {!tools.length && (
+                  <button className="empty-kit" onClick={() => configure(role)}>
+                    {t('addTool')}
                   </button>
-                )
-              })}
-            </div>
-          )
-        })}
-      </div>
-      <div className="matrix-note">
-        <span>{t('toolsShown', { count: toolCount(entries), total: toolCount(connectors) })}</span>
-        <span className="matrix-legend">
-          <span>
-            <i />
-            {t(available)}
-          </span>
-          {(templateEnabled || sets.planned.length > 0) && (
+                )}
+                {tools.map((tool) => {
+                  const count = counts.get(tool.id)
+                  const type = t(tool.planned ? 'planned' : tool.workflow ? 'flowType' : available)
+                  return (
+                    <button
+                      className={'cell' + (tool.planned ? ' planned' : '') + (count ? ' occupied' : '')}
+                      key={tool.id}
+                      title={tool.name + ' · ' + type + ' · ' + tool.description}
+                      aria-label={tool.name + ' · ' + type}
+                      onClick={() => select(tool.id)}
+                    >
+                      {tool.workflow && <Workflow />}
+                      <span>{tool.name}</span>
+                      {!!count && <b>{count}</b>}
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
+        </div>
+        <div className="matrix-note">
+          <span>{t('toolsShown', { count: toolCount(entries), total: toolCount(connectors) })}</span>
+          <span className="matrix-legend">
             <span>
-              <i className="planned" />
-              {t('planned')}
+              <i />
+              {t(available)}
             </span>
-          )}
-          {!monitoring && (
+            {(templateEnabled || sets.planned.length > 0) && (
+              <span>
+                <i className="planned" />
+                {t('planned')}
+              </span>
+            )}
+            {!monitoring && (
+              <span>
+                <Workflow />
+                {t('flowType')}
+              </span>
+            )}
             <span>
-              <Workflow />
-              {t('flowType')}
+              <b>1</b> {t('taskCount')}
             </span>
-          )}
-          <span>
-            <b>1</b> {t('taskCount')}
           </span>
-        </span>
-      </div>
-    </div>
+        </div>
+      </section>
+    </ActivityPage>
   )
 }
 
-function ToolDetails({ id, tasks, select, launch, configure }: DeskProps) {
+export function ToolDetails({ id, tasks, select, showMatrix, launch, configure }: DeskProps) {
   const [query, setQuery] = useState('')
   const [folder, setFolder] = useState<Role | undefined>(() => {
     const member = roleIds.find((role) => 'role:' + role === id)
@@ -365,7 +376,7 @@ function ToolDetails({ id, tasks, select, launch, configure }: DeskProps) {
     <div className="desk">
       <div className="crew-tabs">
         <div className="desk-nav">
-          <button onClick={() => select('view:matrix')}>
+          <button onClick={showMatrix}>
             <Grid3X3 />
             {t('toolMatrix')}
           </button>

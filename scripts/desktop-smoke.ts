@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkAlerts } from './alerts-smoke'
@@ -180,15 +189,153 @@ async function checkPetStartup(app: string, home: string) {
       ),
       1
     )
-    await pet.clock.install()
-    await desktop.evaluate(({ BrowserWindow, screen }) => {
-      const target = BrowserWindow.getAllWindows().find((win) => win.isAlwaysOnTop())!
-      const area = screen.getPrimaryDisplay().workArea
-      target.setPosition(area.x + 4, area.y + 10)
+    const face = pet.locator('.pet-face')
+    const area = await desktop.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+    const center = async () => {
+      const bounds = await desktop.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((win) => win.isAlwaysOnTop())!
+          .getBounds()
+      )
+      const button = (await face.boundingBox())!
+      return {
+        x: Math.round(bounds.x + button.x + button.width / 2),
+        y: Math.round(bounds.y + button.y + button.height / 2)
+      }
+    }
+    for (const selector of ['.pet-face', '.pet-grip']) {
+      const original = await center()
+      const target = (await pet.locator(selector).boundingBox())!
+      const x = target.x + target.width / 2
+      const y = target.y + target.height / 2
+      await pet.mouse.move(x, y)
+      await pet.mouse.down()
+      await pet.mouse.move(x - 32, y)
+      await pet.locator('.pet-root[data-dragging=true]').waitFor()
+      await pet.mouse.up()
+      await pet.locator('.pet-root[data-dragging=false]').waitFor()
+      await pet.waitForFunction((initial) => {
+        const rect = document.querySelector('.pet-face')!.getBoundingClientRect()
+        return window.screenX + rect.x + rect.width / 2 < initial - 20
+      }, original.x)
+      assert.equal(await pet.locator('.pet-menu').count(), 0)
+    }
+    const waitCenter = async (x: number, y: number) => {
+      await pet.waitForFunction(
+        ({ x, y }) => {
+          const rect = document.querySelector('.pet-face')!.getBoundingClientRect()
+          return (
+            Math.abs(window.screenX + rect.x + rect.width / 2 - x) < 2 &&
+            Math.abs(window.screenY + rect.y + rect.height / 2 - y) < 2
+          )
+        },
+        { x, y }
+      )
+    }
+    const drop = async (x: number, y: number) => {
+      const from = await center()
+      await pet.evaluate(({ dx, dy }) => window.cartonDesktop!.movePet({ phase: 'drop', dx, dy }), {
+        dx: x - from.x,
+        dy: y - from.y
+      })
+      await waitCenter(x, y)
+    }
+    // Start on the real handle. Playwright coordinates are window-relative, so
+    // recompute them after the window follows the pointer to the opposite corner.
+    for (const left of [true, false]) {
+      const target = (await pet.locator('.pet-grip').boundingBox())!
+      await pet.mouse.move(target.x + target.width / 2, target.y + target.height / 2)
+      await pet.mouse.down()
+      const corner = async () => {
+        const origin = await pet.evaluate(() => ({ x: window.screenX, y: window.screenY }))
+        await pet.mouse.move(
+          area.x - origin.x + (left ? 0 : area.width - 1),
+          area.y - origin.y + (left ? 0 : area.height - 1)
+        )
+      }
+      const x = area.x + (left ? 62 : area.width - 62)
+      const y = area.y + (left ? 62 : area.height - 62)
+      await corner()
+      await waitCenter(x, y)
+      await corner()
+      await pet.mouse.up()
+      await pet.locator('.pet-root[data-dragging=false]').waitFor()
+      await waitCenter(x, y)
+    }
+    // Simulate a display disappearing during a drag. The remaining work area
+    // is shorter than the transparent window and excludes the starting point.
+    const from = await center()
+    await pet.evaluate(() => window.cartonDesktop!.movePet({ phase: 'move', dx: -180, dy: 0 }))
+    await waitCenter(from.x - 180, from.y)
+    await desktop.evaluate(({ screen }) => {
+      const actual = screen.getDisplayNearestPoint
+      const display = screen.getPrimaryDisplay()
+      const workArea = { ...display.workArea, width: display.workArea.width - 100, height: 280 }
+      try {
+        screen.getDisplayNearestPoint = () => ({ ...display, workArea })
+        screen.emit('display-removed', {}, display)
+      } finally {
+        screen.getDisplayNearestPoint = actual
+      }
     })
+    await pet.waitForFunction(() => innerHeight === 280)
+    await face.press('Enter')
+    assert.ok(
+      await pet.locator('.pet-menu').evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= innerHeight
+      })
+    )
+    await pet.keyboard.press('Escape')
+    await pet.evaluate(() => window.cartonDesktop!.movePet({ phase: 'drop', dx: -180, dy: 0 }))
+    await waitCenter(from.x - 180, from.y)
+    await pet.waitForFunction(() => innerHeight === 352)
+    const onScreen = () =>
+      pet.locator('.pet-popover').evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        const face = document.querySelector('.pet-face')!.getBoundingClientRect()
+        return (
+          rect.left >= 0 &&
+          rect.top >= 0 &&
+          rect.bottom <= innerHeight &&
+          rect.right <= innerWidth &&
+          (rect.bottom < face.top || rect.top > face.bottom)
+        )
+      })
+    for (const left of [false, true]) {
+      for (const top of [false, true]) {
+        await drop(area.x + (left ? 62 : area.width - 62), area.y + (top ? 62 : area.height - 62))
+        await face.press('Enter')
+        await pet.locator('.pet-menu').waitFor()
+        await pet
+          .locator('.pet-menu')
+          .evaluate((element) => Promise.all(element.getAnimations().map((item) => item.finished)))
+        assert.ok(await onScreen())
+        await pet.keyboard.press('Escape')
+      }
+    }
+    await drop(area.x + 75, area.y + 80)
+    assert.equal(await pet.locator('.pet-root').getAttribute('data-edge'), null)
+    await pet.evaluate(() => window.cartonDesktop!.test('success'))
+    await pet.locator('.pet-bubble').waitFor()
+    await pet
+      .locator('.pet-bubble')
+      .evaluate((element) => Promise.all(element.getAnimations().map((item) => item.finished)))
+    assert.ok(await onScreen())
+    await pet.locator('.pet-dismiss').click()
+    // Install before docking so even the first idle timeout uses the test clock.
+    await pet.clock.install()
+    await drop(area.x + 62, area.y + area.height - 62)
+    const prefs = JSON.parse(readFileSync(join(profile, 'desktop.json'), 'utf8'))
+    assert.deepEqual({ x: prefs.centerX, y: prefs.centerY }, { x: area.x + 62, y: area.y + area.height - 62 })
     await pet.locator('.pet-root[data-edge=left]').waitFor()
     await pet.mouse.move(30, 290)
     await pet.mouse.move(225, 40)
+    // Let React commit the pointer exit and arm its timeout before jumping ahead.
+    await pet.evaluate(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    )
     await pet.clock.fastForward(15500)
     await pet.locator('.pet-root[data-tucked=true]').waitFor()
     await pet.mouse.move(27, 290)
@@ -205,7 +352,9 @@ async function checkPetStartup(app: string, home: string) {
         return windows.length === 1 && windows[0].isVisible() && !windows[0].isAlwaysOnTop()
       })
     )
-    console.log('Direct companion launch, isolated session, saved appearance and workspace restore passed')
+    console.log(
+      'Companion launch, drag targets, corner menus, bubble placement, edge tuck and workspace restore passed'
+    )
   } finally {
     await desktop.close()
   }

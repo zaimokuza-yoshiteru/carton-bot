@@ -62,15 +62,25 @@ export async function checkAlerts(desktop: ElectronApplication, page: Page, home
     const delivery = await page.evaluate(async () => (await window.cartonDesktop!.snapshot()).delivery)
     assert.equal(delivery, process.platform === 'darwin' ? 'notAllowed' : 'failed')
   }
-  await center.getByRole('switch', { name: '任务提醒' }).click()
+  // Hover must not turn an enabled switch back into a neutral one in dark mode.
+  const notifications = center.getByRole('switch', { name: '任务提醒' })
+  const switchColor = () =>
+    notifications.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((animation) => animation.finished))
+      return getComputedStyle(el).backgroundColor
+    })
+  const enabled = await switchColor()
+  await notifications.hover()
+  assert.equal(await switchColor(), enabled)
+  await notifications.click()
   await center.getByRole('switch', { name: '任务提醒', checked: false }).waitFor()
   await center.getByRole('switch', { name: '任务提醒' }).click()
   await center.getByRole('switch', { name: '任务提醒', checked: true }).waitFor()
-  for (const name of ['靠边自动收起', '每日摘要']) {
+  for (const name of ['靠边吸附', '靠边自动收起', '每日摘要']) {
     const initial = name === '靠边自动收起'
     await center.getByRole('switch', { name, checked: initial }).click()
     await center.getByRole('switch', { name, checked: !initial }).waitFor()
-    if (!initial) {
+    if (name === '每日摘要') {
       const time = center.getByLabel('每日提醒时间')
       await time.fill('23:59')
       await page.waitForFunction(async () => (await window.cartonDesktop!.snapshot()).daily?.time === '23:59')

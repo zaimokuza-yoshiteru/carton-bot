@@ -7,10 +7,10 @@ import en from '../locales/en/activity'
 
 const t = messages(zh, en)
 
-export function timing({ schedule: s, eventOnly }: AutomationRule) {
+export function timing(rule: AutomationRule, s = rule.schedule) {
   if (s.kind === 'interval') return t('per', { n: s.minutes })
   if (s.kind === 'daily') return t('daily') + ' ' + s.time
-  return s.kind === 'manual' && eventOnly ? t('off') : t(s.kind)
+  return s.kind === 'manual' && rule.eventOnly ? t('off') : t(s.kind)
 }
 
 type Props = {

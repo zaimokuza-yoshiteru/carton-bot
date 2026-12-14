@@ -49,6 +49,24 @@ async function smoke() {
           name: action.name,
           title: { en: 'Test review', zh: '审批演练' },
           description: { zh: '只修改测试计数。', en: 'Only updates a test counter.' }
+        },
+        {
+          id: 'sample_timer',
+          type: 'flow',
+          name: 'workspace_check',
+          defaultSchedule: { kind: 'interval', minutes: 15 },
+          title: { en: 'Timed check', zh: '定时检查' },
+          description: { zh: '只读巡检。', en: 'Read-only check.' }
+        },
+        {
+          id: 'sample_event',
+          type: 'flow',
+          name: 'workspace_check',
+          eventOnly: true,
+          event: { source: 'sample', code: 'CHECK_READY' },
+          defaultSchedule: { kind: 'event' },
+          title: { en: 'Event check', zh: '事件检查' },
+          description: { zh: '只读巡检。', en: 'Read-only check.' }
         }
       ]
     },
@@ -99,6 +117,43 @@ async function smoke() {
     assert.equal(await page.locator('dialog select').inputValue(), 'manual')
     await button('保存').click()
     await page.locator('.rule-warning').waitFor({ state: 'hidden' })
+    const schedule = page.locator('.rule-schedule')
+    const trigger = page.locator('dialog select')
+    await page.locator('.rule-list button').filter({ hasText: '定时检查' }).press('Enter')
+    await schedule.getByText('跟随代码', { exact: true }).waitFor()
+    await schedule.getByText('每 15 分钟', { exact: true }).waitFor()
+    await schedule.getByText(/下次运行/).waitFor()
+    await screenshot('automation-default')
+    await button('停用自动触发').press('Enter')
+    await schedule.getByText('个人设置', { exact: true }).waitFor()
+    await schedule.getByText('仅手动', { exact: true }).waitFor()
+    assert(await button('设置触发方式').evaluate((el) => el === document.activeElement))
+    await page.keyboard.press('Enter')
+    assert.equal(await trigger.inputValue(), 'manual')
+    await trigger.selectOption('default')
+    // A lost response must leave the draft intact and require a read before another write.
+    const api = '**/api/assistant/automation'
+    let failures = 0
+    await page.route(api, (route) => {
+      if (route.request().postDataJSON().type !== 'resetSchedule') return route.continue()
+      failures++
+      return route.fulfill({ status: 503, json: { code: 'AUTOMATION_UNAVAILABLE' } })
+    })
+    await button('保存').click()
+    const formAlert = page.locator('dialog [role=alert]')
+    await formAlert.waitFor()
+    assert.equal(await trigger.inputValue(), 'default')
+    assert(await button('保存').isDisabled())
+    await page.unroute(api)
+    await page.locator('dialog').getByRole('button', { name: '重新加载' }).click()
+    await formAlert.waitFor({ state: 'hidden' })
+    assert.equal(failures, 1)
+    await button('保存').click()
+    await schedule.getByText('跟随代码', { exact: true }).waitFor()
+    await button('设置触发方式').click()
+    assert.equal(await trigger.inputValue(), 'default')
+    assert(await button('保存').isDisabled())
+    await page.keyboard.press('Escape')
     const release = page.locator('.rule-list button').filter({ hasText: '工单发布演练' })
     await release.press('Enter')
     await button('设置触发方式').click()
@@ -137,6 +192,22 @@ async function smoke() {
     for (const width of [1360, 1101, 1000, 972, 800, 741, 740, 390, 320]) await fit(width)
     await screenshot('usage-narrow')
     await button('Automation').click()
+    await page.getByRole('combobox', { name: 'Choose a flow' }).selectOption('sample_event')
+    await schedule.getByText('sample · CHECK_READY').waitFor()
+    await fit(320)
+    await button('Disable trigger').click()
+    await schedule.getByText('Disabled', { exact: true }).waitFor()
+    await fit(320)
+    await screenshot('automation-paused')
+    await button('Edit trigger').click()
+    assert.deepEqual(
+      await trigger.locator('option').evaluateAll((opts) => opts.map((o) => o.getAttribute('value'))),
+      ['default', 'manual', 'event']
+    )
+    await trigger.selectOption('default')
+    await page.locator('dialog code').filter({ hasText: 'CHECK_READY' }).waitFor()
+    await button('Save').click()
+    await schedule.getByText('Follow code', { exact: true }).waitFor()
     await page.getByRole('combobox', { name: 'Choose a flow' }).selectOption('demo_release')
     for (const width of [320, 390, 740, 1000, 1320]) await fit(width)
     await screenshot('automation-dark')

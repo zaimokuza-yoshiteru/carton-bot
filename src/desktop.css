@@ -106,7 +106,7 @@
   justify-content: flex-start;
 }
 .app .alert-center [role='switch'][aria-checked='true'] {
-  background: #428367;
+  background-color: #428367;
 }
 .app .alert-center [role='switch'] span {
   width: 15px;

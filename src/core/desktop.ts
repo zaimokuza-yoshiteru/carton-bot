@@ -17,9 +17,18 @@ export type AlertItem = {
   usage?: string
 }
 export type Appearance = { language: Locale; dark: boolean; avatar: 'grok' | 'pet' }
+export type PetDrag = {
+  dx: number
+  dy: number
+  phase: 'move' | 'drop' | 'cancel'
+  /** Signed horizontal distance from the face center to the grabbed point on the handle. */
+  gripX?: number
+}
 export type DesktopState = Appearance & {
   pet: boolean
   edge: 'left' | 'right' | null
+  anchor?: { x: number; y: number }
+  snap: boolean
   autoHide: boolean
   daily?: { enabled: boolean; time: string }
   pending: AlertItem[]
@@ -45,6 +54,8 @@ export type DesktopBridge = {
   showSummary(date: string): void
   preview(): Promise<AlertItem | undefined>
   schedule(enabled: boolean, time: string): void
+  snap(value: boolean): void
+  movePet(value: PetDrag): void
   autoHide(value: boolean): void
   hover(interactive: boolean): void
   showPet(): void

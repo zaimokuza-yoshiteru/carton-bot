@@ -1,4 +1,4 @@
-/* The two detail views share a scroll surface and the same control scale as the workspace. */
+/* List and report pages share the same heading, controls and single vertical scroll surface. */
 .activity-page {
   --amber: #cf833e;
   --quiet: var(--secondary, #706d64);
@@ -145,9 +145,24 @@
   padding-top: 18px;
   border-top: 1px solid var(--border);
 }
+.rule-schedule [role='status'] {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.rule-schedule .trigger-source {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background-color: var(--field-selected);
+  color: var(--field-focus);
+  font-size: 12px;
+}
+.rule-schedule button[aria-disabled='true'] {
+  opacity: 0.55;
+}
 .activity-run:focus-visible {
-  outline: 2px solid var(--field-focus);
-  outline-offset: 6px;
+  outline-offset: 4px;
 }
 .activity-run .badge {
   white-space: nowrap;
@@ -528,9 +543,6 @@
   padding: 6px 10px;
   border-radius: 8px;
   flex-shrink: 0;
-}
-.demo-banner button:hover {
-  background: var(--surface, white);
 }
 .activity-page .rule-warning {
   display: flex;

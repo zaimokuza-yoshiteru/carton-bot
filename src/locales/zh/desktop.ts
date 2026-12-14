@@ -1,4 +1,6 @@
 export default {
+  snap: '靠边吸附',
+  snapHint: '开启后，在屏幕左右边缘附近松手，桌宠会自动贴边。',
   autoHide: '靠边自动收起',
   autoHideHint: '拖到屏幕左右边缘，空闲 15 秒收起。移近墨球即可展开。',
   approval: '需要确认',
@@ -19,7 +21,7 @@ export default {
   back: '返回工作台',
   quit: '退出 Carton Bot',
   pet: '桌宠模式',
-  petHint: '收起工作台，墨球置顶。任务进度通过气泡提示。',
+  petHint: '拖动墨球可自由摆放，点击查看最近动态。',
   enabled: '任务提醒',
   enabledHint: '任务开始、等待、结束和下游主动推送的消息。',
   progress: '系统通知也显示中间步骤',

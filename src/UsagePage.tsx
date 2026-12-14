@@ -1,10 +1,13 @@
+import { ActivityPage } from './shell/ActivityPage'
 import { useState, useEffect } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, ScrollText } from 'lucide-react'
+import { History, ChevronLeft, ChevronRight, RefreshCw, ScrollText } from 'lucide-react'
 import { metersOf, measured, partial } from './core/activity'
 import { usageLabel } from './core/desktop'
 import { names } from './core/catalog'
 import { locale, messages } from './i18n'
 import type { DailyReport, DailyTotals } from './core/usage-report'
+import { recordText } from './records'
+import type { HistoryQuery } from './core/history'
 import { dailyUsage } from './monitor'
 import zh from './locales/zh/activity'
 import en from './locales/en/activity'
@@ -94,8 +97,13 @@ function Summary({ data }: { data: DailyReport }) {
     </div>
   )
 }
-type Props = { date: string; pick: (date: string) => void; inspect: (query: string) => void }
-export function UsagePage({ date, pick, inspect }: Props) {
+type Props = {
+  history: (filters: HistoryQuery) => void
+  date: string
+  pick: (date: string) => void
+  inspect: (query: string) => void
+}
+export function UsagePage({ date, pick, inspect, history }: Props) {
   const [data, set] = useState<DailyReport>()
   const [group, choose] = useState<'tools' | 'sources'>('tools')
   const [error, fail] = useState(false)
@@ -137,99 +145,110 @@ export function UsagePage({ date, pick, inspect }: Props) {
       pick(value === data.today ? '' : value)
   }
   return (
-    <div role="main" className="activity-page">
-      <div className="activity-wrap">
-        <div className="activity-heading">
-          <div>
-            <h1>{t('usage')}</h1>
-            <p>{t('usageHint')}</p>
-          </div>
-          <div className="activity-buttons day-picker">
-            <button
-              className="square"
-              aria-label={t('prev')}
-              disabled={!day || day === '0001-01-01'}
-              onClick={() => selectDay(shift(day!, -1))}
-            >
-              <ChevronLeft />
-            </button>
-            <input
-              type="date"
-              aria-label={t('date')}
-              value={day ?? ''}
-              max={data?.today}
-              min="0001-01-01"
-              onChange={(e) => selectDay(e.target.value)}
-            />
-            <button
-              className="square"
-              aria-label={t('next')}
-              disabled={!day || day === data?.today}
-              onClick={() => selectDay(shift(day!, 1))}
-            >
-              <ChevronRight />
-            </button>
-            <button className="soft" disabled={!date} onClick={() => pick('')}>
-              {t('today')}
-            </button>
-            <button className="square" aria-label={t('retry')} onClick={() => reload((n) => n + 1)}>
-              <RefreshCw />
-            </button>
-          </div>
+    <ActivityPage
+      title={t('usage')}
+      hint={t('usageHint')}
+      actions={
+        <div className="activity-buttons day-picker">
+          <button
+            className="square"
+            aria-label={t('prev')}
+            disabled={!day || day === '0001-01-01'}
+            onClick={() => selectDay(shift(day!, -1))}
+          >
+            <ChevronLeft />
+          </button>
+          <input
+            type="date"
+            aria-label={t('date')}
+            value={day ?? ''}
+            max={data?.today}
+            min="0001-01-01"
+            onChange={(e) => selectDay(e.target.value)}
+          />
+          <button
+            className="square"
+            aria-label={t('next')}
+            disabled={!day || day === data?.today}
+            onClick={() => selectDay(shift(day!, 1))}
+          >
+            <ChevronRight />
+          </button>
+          <button className="soft" disabled={!date} onClick={() => pick('')}>
+            {t('today')}
+          </button>
+          <button className="square" aria-label={t('retry')} onClick={() => reload((n) => n + 1)}>
+            <RefreshCw />
+          </button>
         </div>
-        {error && <p role="alert">{t('failedLoad')}</p>}
-        {data && rows ? (
-          <>
-            <Summary data={data} />
-            <section className="activity-card daily-details">
-              <div className="activity-line">
-                <h3>{t('details')}</h3>
-                <div className="activity-toggle">
-                  {(['tools', 'sources'] as const).map((k) => (
-                    <button key={k} aria-pressed={group === k} onClick={() => choose(k)}>
-                      {t(k)}
-                    </button>
-                  ))}
-                </div>
+      }
+    >
+      {error && <p role="alert">{t('failedLoad')}</p>}
+      {data && rows ? (
+        <>
+          <Summary data={data} />
+          <section className="activity-card daily-details">
+            <div className="activity-line">
+              <h3>{t('details')}</h3>
+              <div className="activity-toggle">
+                {(['tools', 'sources'] as const).map((k) => (
+                  <button key={k} aria-pressed={group === k} onClick={() => choose(k)}>
+                    {t(k)}
+                  </button>
+                ))}
               </div>
-              {!rows.length ? (
-                <p className="activity-empty">{t('empty')}</p>
-              ) : (
-                rows.map((row) => (
-                  <div key={row.id} className="daily-item">
-                    <div>
-                      <strong>{group === 'tools' ? (names.get(row.id) ?? row.id) : row.id}</strong>
-                      <p>
-                        {states
-                          .filter((k) => row[k] > 0)
-                          .map((k) => t(k) + ' ' + fmt(row[k]))
-                          .join(' · ') || t('tasks') + ' 0'}
-                      </p>
-                    </div>
-                    <div>
-                      <small>{t('quantity')}</small>
-                      <div>{usageLabel(row.usage, locale(), true) || '—'}</div>
-                    </div>
+            </div>
+            {!rows.length ? (
+              <p className="activity-empty">{t('empty')}</p>
+            ) : (
+              rows.map((row) => (
+                <div key={row.id} className="daily-item">
+                  <div>
+                    <strong>{group === 'tools' ? (names.get(row.id) ?? row.id) : row.id}</strong>
+                    <p>
+                      {states
+                        .filter((k) => row[k] > 0)
+                        .map((k) => t(k) + ' ' + fmt(row[k]))
+                        .join(' · ') || t('tasks') + ' 0'}
+                    </p>
+                  </div>
+                  <div>
+                    <small>{t('quantity')}</small>
+                    <div>{usageLabel(row.usage, locale(), true) || '—'}</div>
+                  </div>
+                  <div className="activity-buttons daily-links">
+                    <button
+                      className="soft"
+                      onClick={() =>
+                        history({
+                          date: data.date,
+                          ...(group === 'tools' ? { tool: row.id } : { source: row.id })
+                        })
+                      }
+                    >
+                      <History />
+                      {recordText('relatedHistory')}
+                    </button>
                     <button className="soft" onClick={() => inspect(row.id)}>
                       <ScrollText />
                       {t('recent')}
                     </button>
                   </div>
-                ))
-              )}
-            </section>
-            <p className="activity-note">
-              {data.demo && <b>{t('demoData')} · </b>}
-              {data.coverageStart
-                ? t('since', { time: new Date(data.coverageStart).toLocaleString(locale()) }) + ' · '
-                : ''}
-              {t('notes')}
-            </p>
-          </>
-        ) : (
-          !error && <p role="status">{t('loading')}</p>
-        )}
-      </div>
-    </div>
+                </div>
+              ))
+            )}
+          </section>
+          <p className="activity-note">
+            {data.demo && <b>{t('demoData')} · </b>}
+            {data.coverageStart
+              ? t('since', { time: new Date(data.coverageStart).toLocaleString(locale()) }) + ' · '
+              : ''}
+            {t('notes')}
+          </p>
+        </>
+      ) : (
+        !error && <p role="status">{t('loading')}</p>
+      )}
+    </ActivityPage>
   )
 }

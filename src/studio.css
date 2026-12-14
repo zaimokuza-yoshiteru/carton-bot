@@ -1,6 +1,3 @@
-.modal:has(.matrix) {
-  position: relative;
-}
 .matrix .configure,
 .desk-nav .edit-folder {
   background: var(--pale);
@@ -8,9 +5,6 @@
   font-weight: 600;
 }
 .matrix .configure {
-  position: absolute;
-  right: 72px;
-  top: 21px;
   padding: 8px 14px;
   font-size: 13px;
 }
@@ -197,8 +191,10 @@ dialog.wide:has(.studio) {
   border: 1.5px solid transparent;
   transition: transform 0.2s;
 }
-.portrait-list button:hover {
-  transform: translateY(-3px);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .portrait-list button:enabled:hover {
+    transform: translateY(-3px);
+  }
 }
 .portrait-list .crew-image {
   width: 85%;
@@ -343,8 +339,6 @@ dialog.wide:has(.studio) {
 }
 @media (max-width: 740px) {
   .matrix .configure {
-    top: 13px;
-    right: 57px;
     padding: 7px 10px;
   }
   .studio {

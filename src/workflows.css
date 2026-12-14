@@ -31,15 +31,16 @@
   stroke-width: 5px;
   stroke-linejoin: round;
 }
-.station:not(.busy) .station-target:is(:hover, :focus-visible) .worker-tag rect {
+.station:not(.busy) .station-target:focus-visible .worker-tag rect {
   fill: var(--void);
+}
+@media (hover: hover) {
+  .station:not(.busy) .station-target:hover .worker-tag rect {
+    fill: var(--void);
+  }
 }
 .worker-tag text {
   fill: var(--controls);
-}
-.station:not(.busy) .station-target:focus-visible .worker-tag rect {
-  stroke: var(--ink-map);
-  stroke-width: 1.5;
 }
 .busy .worker-tag rect {
   opacity: 1;
@@ -48,10 +49,7 @@
 .busy .worker-tag text {
   fill: var(--void);
 }
-.station-target:is(:hover, :focus-visible) .worker-tag path {
-  opacity: 1;
-}
-.station:not(.chosen, .busy):not(:hover) .paper-toy {
+.station:not(.chosen, .busy):not(:hover, :focus-within) .paper-toy {
   opacity: 0.82;
   filter: saturate(0.58);
 }
@@ -173,16 +171,7 @@ dialog.wide:has(.desk) {
   background: color-mix(in srgb, var(--role) 12%, transparent);
   font-weight: 600;
 }
-dialog.wide:has(.matrix) {
-  width: min(1430px, 96vw);
-  max-width: 96vw;
-}
-.modal:has(.matrix) {
-  max-height: 92dvh;
-  padding: 22px 26px;
-}
 .matrix {
-  margin-top: 14px;
   --base: var(--surface, #fff);
   --sub: var(--secondary, #6e6a62);
 }
@@ -223,16 +212,16 @@ dialog.wide:has(.matrix) {
   width: min(310px, 35%);
 }
 .matrix-body {
+  --role-width: 121px;
+  scroll-padding-inline-start: calc(var(--role-width) + 7px);
   margin: 14px 0;
   padding: 8px 4px 8px 0;
-  overflow: auto;
-  max-height: calc(92dvh - 204px);
-  min-height: min(390px, 38vh);
+  overflow-x: auto;
   border-block: 1px solid var(--border);
 }
 .matrix-row {
   display: grid;
-  grid-template-columns: 121px repeat(var(--columns), minmax(92px, 1fr));
+  grid-template-columns: var(--role-width) repeat(var(--columns), minmax(88px, 1fr));
   width: 100%;
   min-width: min-content;
   max-width: calc(125px + var(--columns) * 165px);
@@ -281,10 +270,11 @@ dialog.wide:has(.matrix) {
 .matrix .cell.occupied {
   border: 2px solid var(--role);
 }
-.matrix .cell:hover,
-.matrix .matrix-role:hover {
-  border-color: var(--role);
-  background: color-mix(in srgb, var(--role) 16%, var(--base));
+@media (hover: hover) {
+  .matrix :is(.cell, .matrix-role):enabled:hover {
+    border-color: var(--role);
+    background-color: color-mix(in srgb, var(--role) 16%, var(--base));
+  }
 }
 .matrix b {
   display: grid;
@@ -334,8 +324,11 @@ dialog.wide:has(.matrix) {
   }
 }
 @media (max-width: 1140px) {
+  .matrix-body {
+    --role-width: 108px;
+  }
   .matrix-row {
-    grid-template-columns: 108px repeat(var(--columns), minmax(82px, 1fr));
+    grid-template-columns: var(--role-width) repeat(var(--columns), minmax(82px, 1fr));
     gap: 5px;
   }
   .matrix .cell {
@@ -381,9 +374,8 @@ dialog.wide:has(.matrix) {
     margin-bottom: 2px;
   }
   .matrix-body {
+    scroll-padding-inline-start: 0;
     padding-top: 0;
-    min-height: 30vh;
-    max-height: calc(92dvh - 252px);
   }
   .matrix .cell {
     width: calc((100% - 10px) / 3);
@@ -405,9 +397,6 @@ dialog.wide:has(.matrix) {
     font-size: 12px;
     gap: 4px;
     padding: 5px 4px;
-  }
-  .modal:has(.matrix) {
-    padding: 14px;
   }
   .crew-tabs button {
     gap: 0;

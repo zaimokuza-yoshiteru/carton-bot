@@ -1,6 +1,6 @@
 # 自动化、触发器和发布流程
 
-在完整工作台打开「自动化」。每个人都在自己的设备上启用规则，使用自己的凭据和运行记录。服务运行时可以收起窗口。停止服务后，定时检查和事件接收都会暂停。
+可以在[代码中设置默认触发方式](#注册自己的任务)，也可以在完整工作台的「自动化」中按个人需要调整。每台设备使用自己的凭据和运行记录。只要本机服务在运行，定时检查和事件接收就能工作，无需打开页面。
 
 ## 先跑一次演练
 
@@ -20,14 +20,20 @@ node build/integrations/automation.example.js demo-42 --demo 54321 carton-demo-a
 
 ## 设置触发方式
 
-**从旧版本升级时，请核对「自动化」里的暂停提示。** 已启用的计划若缺少执行目标签名，或目标版本、权限、步骤等声明发生变化，会暂停自动触发并记录 `AUTOMATION_REVIEW_REQUIRED`。请先核对目标及操作权限，再重新选择并保存触发方式。选择「仅手动」或「已停用」并保存可维持停用。历史记录和已接收事件的防重信息保留。手动运行会调用当前版本。
+**个人设置优先于代码默认值。** 在「自动化」选中规则，查看当前触发方式与下次运行时间或事件来源。
+
+- 新规则声明 `defaultSchedule` 后，启动服务时就会**跟随代码**。更新触发时间、流程或版本后，重新构建并重启服务即可。计划和执行目标签名都没变时保留原定时间。移除默认值后，跟随中的规则停止自动触发。
+- 跟随代码时可直接点击「停用自动触发」。工作台按规则 ID 把停用选择保存为这台设备的**个人设置**，重启或更新代码都不会重新打开。通过「设置触发方式」自行保存的计划也属于个人设置，即使时间恰好与代码一致。
+- 已有的个人计划和停用选择会保留。想改由代码控制时，在**「设置触发方式」中选择「跟随代码」并保存一次**。该选项只在规则提供默认值时出现。
+
+由个人启用的计划若缺少执行目标签名，或目标版本、权限、步骤等声明发生变化，会暂停自动触发并记录 `AUTOMATION_REVIEW_REQUIRED`。请先核对变更，再选择跟随代码或重新保存个人计划。已暂停待核对的规则不会因新增代码默认值而恢复。历史记录和已接收事件的防重信息保留。手动运行会调用当前版本。
 
 每个规则同一时间只启用一种自动触发方式，未配置时不自动运行。普通规则随时可以手动运行一次。专用发布规则仅允许停用或接收事件。
 
 | 方式           | 行为                                                               |
 | -------------- | ------------------------------------------------------------------ |
 | 仅手动或已停用 | 不创建新的自动运行。已启动的任务继续执行，已授权的写入仍可能发生。 |
-| 固定间隔       | 使用 1 至 1440 分钟的整数。首次运行在保存一个间隔后。              |
+| 固定间隔       | 使用 1 至 1440 分钟的整数。新计划在一个完整间隔后首次运行。        |
 | 每天           | 使用设备本地时间 `HH:MM`。更换时区后请核对下次运行时间。           |
 | 事件触发       | 只接受登记的来源和事件码。不同事件可分别等待，重复事件复用原运行。 |
 
@@ -89,22 +95,49 @@ await poll(AbortSignal.timeout(30_000))
 
 ## 注册自己的任务
 
-源码中的 `team/index.ts` 统一注册桌面和 Node 宿主使用的工具、流程及 `automations`。普通规则可按以下形式引用已注册的只读工具。名称、参数和实际处理逻辑由插件提供。
+[团队入口](../team/index.ts)统一注册桌面和 Node 宿主使用的工具、流程及 `automations`。已有规则只需在 `id`、`type`、`name` 同级增加 `defaultSchedule`。下面是可直接在空白入口试用的三个只读规则，引用[内置工具与流程](../workspace/tools.ts)，无需配置账号。已有插件可按需合并数组中的条目。
 
 ```ts
-import type { AutomationDefinition } from '../workspace/automation'
+import type { WorkspacePlugin } from '../workspace/team'
 
-const check: AutomationDefinition = {
-  id: 'build_check',
-  type: 'tool',
-  name: 'read_build_state',
-  version: '1',
-  title: { zh: '检查构建', en: 'Check builds' },
-  description: { zh: '读取最近构建状态', en: 'Read recent build status' }
+export const team: WorkspacePlugin = {
+  levels: ['read'],
+  automations: [
+    {
+      id: 'source_watch',
+      type: 'tool',
+      name: 'source_status',
+      title: { zh: '采集巡检', en: 'Source check' },
+      description: { zh: '核对采集来源的心跳。', en: 'Check source heartbeats.' },
+      defaultSchedule: { kind: 'interval', minutes: 15 }
+    },
+    {
+      id: 'morning_errors',
+      type: 'tool',
+      name: 'recent_failures',
+      title: { zh: '早间排查', en: 'Morning review' },
+      description: { zh: '读取最近的异常。', en: 'Read recent errors.' },
+      defaultSchedule: { kind: 'daily', time: '09:00' }
+    },
+    {
+      id: 'requested_check',
+      type: 'flow',
+      name: 'workspace_check',
+      title: { zh: '按需巡检', en: 'Requested check' },
+      description: { zh: '收到巡检请求时检查来源和异常。', en: 'Check sources and errors on request.' },
+      event: { source: 'issue_feed', code: 'CHECK_REQUESTED' },
+      defaultSchedule: { kind: 'event' }
+    }
+  ]
 }
 ```
 
-把 `check` 放入 `automations` 数组。可选的 `args(origin)` 接收触发方式、来源、事件码、事件 ID 和开始时间，返回经过工具输入定义校验的固定参数。该函数在恢复时还会执行，必须保持确定性，不要在其中做网络请求或写操作。只允许从自动化调用的工具应设置 `automationOnly: true`，相关流程和工具会从对话目录移除。规则或适配器语义变化后提高 `version`，核对并重新启用计划。
+执行 `npm run check:workspace` 预检，再用 `npm run build` 和 `npm run pilot` 启动。独立演练 `--demo` 不加载团队入口。把第一条的间隔临时改为 1 分钟即可快速验证。第三条可通过[触发客户端](#从采集器触发)发送 `createTrigger('issue_feed').send('CHECK_REQUESTED', 'test-01')`。
+
+- `id` 标识规则，`name` 指向可执行的工具或流程。更新同一条规则时保持 ID 稳定，以保留个人选择。新 ID 会创建独立规则。
+- 省略 `defaultSchedule` 时新规则不自动运行。显式设置 `{ kind: 'manual' }` 可让跟随代码的规则暂时停止自动触发。事件触发需同时注册 `event`。仅登记事件来源和事件码不会启用接收。
+- 可选的 `args(origin)` 接收触发方式、来源、事件码、事件 ID 和开始时间，返回经过工具输入定义校验的固定参数。该函数在恢复时还会执行，必须保持确定性，不要在其中做网络请求或写操作。只允许从自动化调用的工具应设置 `automationOnly: true`，相关流程和工具会从对话目录移除。
+- 规则或适配器语义变化后提高 `version`。跟随代码的规则会用更新后的目标接受新触发。已开始的任务仍按[原始调用签名](#重启和排障)核验恢复。改变写入或发送范围前，请先核对所有跟随该规则的设备和执行权限。
 
 ## 接入真实发布
 
@@ -120,6 +153,7 @@ export const team: WorkspacePlugin = {
     id: 'release_tracker',
     source: 'issue_feed',
     code: 'RELEASE_READY',
+    defaultSchedule: { kind: 'event' },
     version: '1',
     credentials: ['tracker'],
     trackOnly: ['sit', 'uat'],
@@ -132,11 +166,12 @@ export const team: WorkspacePlugin = {
 }
 ```
 
+- `defaultSchedule: { kind: 'event' }` 让模板在启动时接收指定事件。省略该字段时，新规则初始停用。专用模板只允许 `event` 和 `manual`，其中 `manual` 表示已停用，不能从页面直接运行。
 - `trackOnly: ['sit', 'uat']` 只跟踪现有流水线。记录还没出现时继续查询，直到出现结果或达到截止时间。两个阶段都只读时可省略 `submit`。
 - 若 SIT 由其他系统发起，只需在放行后按需提交 UAT，改为 `trackOnly: ['sit']`、实现 `submit` 并授权 `write`。省略 `trackOnly` 或设为空数组时两个阶段都允许提交。已有发起记录时仅跟踪。
-- 不提供 `send` 和 `receipt` 时流程止于 UAT 核验。需要交付完成消息时，同时提供两者并授权 `send`。更改跟踪范围或启用回执后要重新启用事件触发。
+- 不提供 `send` 和 `receipt` 时流程止于 UAT 核验。需要交付完成消息时，同时提供两者并授权 `send`。更改跟踪范围或启用回执后，个人启用的计划需重新核对，跟随代码的计划会采用新设置。
 
-已有插件应分别合并 `tools`、`flows` 和 `automations` 数组。执行 `npm run check:workspace` 预检，再构建并重启。工作台按插件与个人设置的权限交集加载完整流程。授权写入或发送前，请检查插件中所有同级工具，并确认「操作审批」开关。默认关闭审批，启用后每个写入和发送步骤都需要人工确认。专用模板初始停用，只能通过登记的事件触发。
+已有插件应分别合并 `tools`、`flows` 和 `automations` 数组。执行 `npm run check:workspace` 预检，再构建并重启。工作台按插件与个人设置的权限交集加载完整流程。授权写入或发送前，请检查插件中所有同级工具，并确认「操作审批」开关。默认关闭审批，启用后每个写入和发送步骤都需要人工确认。
 
 | 适配器方法        | 应核实的条件                                                                                                                 |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |

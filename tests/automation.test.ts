@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
-import { Executor, defineTool, defineFlow, type ExecutorOptions } from '../executor'
+import { Executor, ToolError, defineTool, defineFlow, type ExecutorOptions } from '../executor'
 import { Journal } from '../local/journal'
 import { Monitor, parseRegistry } from '../local/monitor'
 import {
@@ -37,6 +37,8 @@ const definition: AutomationDefinition = {
 }
 const trigger = { type: 'trigger', ...definition.event!, eventId: 'test_reference' }
 const enable = { type: 'configure', id: definition.id, schedule: { kind: 'event' } }
+const stop = { ...enable, schedule: { kind: 'manual' } }
+const reset = { type: 'resetSchedule', id: definition.id }
 const list = { type: 'list' }
 const manual = { type: 'run', id: definition.id }
 function fixture(t: TestContext) {
@@ -73,9 +75,10 @@ function fixture(t: TestContext) {
   }
 }
 async function until(check: () => boolean) {
-  const end = Date.now() + 4000
+  // The scheduler's wall clock may be frozen in a timer test.
+  const end = performance.now() + 4000
   while (!check()) {
-    if (Date.now() > end) assert.fail('Automation status timeout')
+    if (performance.now() > end) assert.fail('Automation status timeout')
     await sleep(10)
   }
 }
@@ -90,6 +93,160 @@ const write = (handler: () => string, reconcile?: () => string) =>
     handler,
     reconcile
   })
+
+test('代码默认值与页面共用时间、事件来源和专用规则限制，恢复命令不能自带计划', (t) => {
+  const daily = { kind: 'daily', time: '09:30' } as const
+  const event = { kind: 'event' } as const
+  for (const rule of [
+    { ...definition, defaultSchedule: { kind: 'interval' as const, minutes: 0 } },
+    { ...definition, defaultSchedule: { ...daily, time: '24:00' } },
+    { ...definition, defaultSchedule: { ...event, source: 'new_feed' } },
+    { ...definition, defaultSchedule: event, event: undefined },
+    { ...definition, defaultSchedule: daily, eventOnly: true }
+  ])
+    assert.throws(() => validateAutomations([rule]), /默认触发方式无效/)
+
+  const { service } = fixture(t)({ tools: [read(() => 'ok')] })
+  assert.throws(() => service.handle(reset), /INVALID_AUTOMATION/)
+  assert.throws(() => service.handle({ ...reset, schedule: event }), /INVALID_AUTOMATION/)
+  assert.throws(() => service.handle(trigger), /TRIGGER_DISABLED/)
+})
+
+test('默认事件首次启动即接收，升级自动跟随，个人停用持续到主动恢复且保留防重记录', async (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const event = { kind: 'event' } as const
+  const rule = { ...definition, defaultSchedule: event, eventOnly: true }
+  const first = create(options, [rule])
+  assert.throws(() => first.service.handle(manual), /EVENT_REQUIRED/)
+  const receipt = first.service.handle(trigger).receipt!
+  assert(!receipt.duplicate)
+  await until(() => !!first.service.handle(list).runs[0].endedAt)
+  first.close()
+
+  const second = create(options, [{ ...rule, version: 'v2' }])
+  const current = second.service.handle(list).rules[0]
+  assert.deepEqual(current.defaultSchedule, event)
+  assert.deepEqual(current.schedule, event)
+  assert.equal(current.followsDefault, true)
+  assert(!current.needsReview)
+  assert.equal(second.service.handle(trigger).receipt?.traceId, receipt.traceId)
+  assert.equal(second.service.handle(stop).rules[0].followsDefault, false)
+  second.close()
+
+  const { service } = create(options, [{ ...rule, version: 'v3' }])
+  assert.equal(service.handle(list).rules[0].schedule.kind, 'manual')
+  assert.throws(() => service.handle(trigger), /TRIGGER_DISABLED/)
+  assert.equal(service.handle(reset).rules[0].followsDefault, true)
+  assert.equal(service.handle(trigger).receipt?.duplicate, true)
+})
+
+test('代码定时计划保留到期时间和跟随状态，修改时重排，移除后停止', async (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const interval = { kind: 'interval', minutes: 15 } as const
+  const rule = { ...definition, defaultSchedule: interval }
+  const start = new Date(2026, 0, 1, 8).getTime()
+  t.mock.timers.enable({ apis: ['Date'], now: start })
+  const first = create(options, [rule])
+  const due = start + 15 * 60_000
+  assert.equal(first.service.handle(list).rules[0].nextAt, due)
+  first.close()
+
+  t.mock.timers.tick(60_000)
+  const second = create(options, [rule])
+  assert.equal(second.service.handle(list).rules[0].nextAt, due)
+  assert.equal(second.service.handle(reset).rules[0].nextAt, due)
+  second.service.tick(due)
+  await until(() => !!second.service.handle(list).runs[0]?.endedAt)
+  assert(second.service.handle(list).rules[0].followsDefault)
+  second.service.tick(due + 16 * 60_000)
+  assert.equal(second.service.handle(list).runs.length, 1)
+  assert(second.service.handle(list).rules[0].followsDefault)
+  second.close()
+
+  const daily = { kind: 'daily', time: '09:30' } as const
+  const third = create(options, [{ ...definition, defaultSchedule: daily }])
+  assert.equal(third.service.handle(list).rules[0].nextAt, nextAt(daily, Date.now()))
+  third.close()
+  const fourth = create(options)
+  assert.equal(fourth.service.handle(list).rules[0].schedule.kind, 'manual')
+  fourth.service.tick(nextAt(daily, Date.now()))
+  assert.equal(fourth.service.handle(list).runs.length, 1)
+  fourth.close()
+  const final = create(options, [rule])
+  assert.equal(final.service.handle(list).rules[0].nextAt, nextAt(interval, Date.now()))
+})
+
+test('既有个人计划即使与代码相同也不自动跟随，变更后仍需确认', (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const event = { kind: 'event' } as const
+  const first = create(options)
+  first.service.handle(enable)
+  first.close()
+  const second = create(options, [{ ...definition, defaultSchedule: event }])
+  assert.equal(second.service.handle(list).rules[0].followsDefault, false)
+  second.close()
+  const next = create(options, [{ ...definition, defaultSchedule: event, version: 'v2' }])
+  assert(next.service.handle(list).rules[0].needsReview)
+  next.close()
+  const { service } = create(options, [{ ...definition, defaultSchedule: event }])
+  assert(service.handle(list).rules[0].needsReview)
+  assert.throws(() => service.handle(trigger), /TRIGGER_DISABLED/)
+  assert(!service.handle(reset).rules[0].needsReview)
+})
+
+test('个人定时优先于新默认值，恢复后持续跟随代码', (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const first = create(options, [{ ...definition, defaultSchedule: { kind: 'manual' } }])
+  assert(first.service.handle(list).rules[0].followsDefault)
+  const interval = { kind: 'interval', minutes: 30 }
+  const personal = first.service.handle({ ...enable, schedule: interval }).rules[0]
+  first.close()
+  const next = create(options, [{ ...definition, defaultSchedule: { kind: 'event' } }])
+  const current = next.service.handle(list).rules[0]
+  assert.deepEqual(current.schedule, interval)
+  assert.equal(current.nextAt, personal.nextAt)
+  assert.equal(current.followsDefault, false)
+  assert.equal(next.service.handle(reset).rules[0].nextAt, undefined)
+  next.close()
+  const daily = { kind: 'daily', time: '12:30' } as const
+  const final = create(options, [{ ...definition, defaultSchedule: daily }])
+  assert.deepEqual(final.service.handle(list).rules[0].schedule, daily)
+})
+
+test('跟随标记与待核对同时出现时保持停用，防止异常存储激活默认计划', (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const first = create(options)
+  first.close()
+  const db = new AutomationStore(join(first.home, 'automation.sqlite'))
+  db.save(definition.id, 'old', { schedule: { kind: 'manual' }, followsDefault: true, needsReview: true })
+  db.close()
+  const { service } = create(options, [{ ...definition, defaultSchedule: { kind: 'event' } }])
+  assert(service.handle(list).rules[0].needsReview)
+  assert.throws(() => service.handle(trigger), /TRIGGER_DISABLED/)
+})
+
+test('默认触发受执行权限和审批约束，更新后不恢复未决审批', async (t) => {
+  const create = fixture(t)
+  const tools = [write(() => assert.fail('未批准写入'))]
+  const rule: AutomationDefinition = { ...definition, name: 'submit', defaultSchedule: { kind: 'event' } }
+  const disabled = create({ tools }, [rule])
+  assert.throws(() => disabled.service.handle(trigger), /TRIGGER_DISABLED/)
+  disabled.close()
+  const options: ExecutorOptions = { tools, levels: ['write'], approvalRequired: true }
+  const active = create(options, [rule])
+  active.service.handle(trigger)
+  await until(() => !!active.service.handle(list).runs[0].pending)
+  active.close()
+  const { service } = create(options, [{ ...rule, version: 'v2' }])
+  const snapshot = service.handle(list)
+  assert.equal(snapshot.rules[0].schedule.kind, 'event')
+  assert.equal(snapshot.runs[0].code, 'CONFIRM_INTERRUPTED')
+})
 
 test('按已启用来源、固定码、流转 ID 去重，跨重启可读取同一回执且不再暴露旧任务号', async (t) => {
   const create = fixture(t)
@@ -142,6 +299,46 @@ test('按已启用来源、固定码、流转 ID 去重，跨重启可读取同�
   b.close()
   const c = create(options, [{ ...definition, version: 'new' }])
   assert.equal(c.service.handle(list).rules[0].schedule.kind, 'manual')
+})
+
+test('业务错误贯穿流程、日志和自动化回执，重启后重复触发也只返回原失败结果', async (t) => {
+  const create = fixture(t)
+  const code = 'INDEX_NOT_READY'
+  let attempts = 0
+  const flow = defineFlow({
+    name: 'lookup',
+    title: '查询',
+    description: '检查索引后查询',
+    input,
+    steps: [{ id: 'inspect', tool: 'status', args: (args) => args }]
+  })
+  const options: ExecutorOptions = {
+    tools: [
+      read(() => {
+        attempts++
+        throw Object.assign(new ToolError(code), { message: 'private' })
+      })
+    ],
+    flows: [flow],
+    errors: { [code]: { title: { zh: '索引尚未就绪', en: 'Index not ready' }, retryable: true } }
+  }
+  const definitions: AutomationDefinition[] = [
+    { ...definition, name: flow.name, type: 'flow', feedback: true }
+  ]
+  const first = create(options, definitions)
+  first.service.handle(enable)
+  const { traceId } = first.service.handle(trigger).receipt!
+  await until(() => !!first.service.handle(list).runs[0].endedAt)
+  const run = first.service.handle(list).runs[0]
+  assert.equal(run.status, 'failed')
+  assert.equal(run.code, code)
+  assert.equal(run.feedback, 'unknown')
+  assert(first.monitor.journal.recent.some((row) => row.traceId === traceId && row.code === code))
+  assert.doesNotMatch(JSON.stringify([run, first.monitor.journal.recent]), /private/)
+  first.close()
+  const next = create(options, definitions)
+  assert.deepEqual(next.service.handle(trigger).receipt, { traceId, status: 'failed', code, duplicate: true })
+  assert.equal(attempts, 1)
 })
 
 test('演练说明只接受双语短文本，修改说明不改变已启用规则', (t) => {
@@ -535,6 +732,9 @@ test('只读发布模板等待已有流水线，不要求写入、提交或回�
     }
   }
   const pure = defineReleaseAutomation(adapter)
+  assert.equal(pure.automations[0].defaultSchedule, undefined)
+  const automatic = defineReleaseAutomation({ ...adapter, defaultSchedule: { kind: 'event' } })
+  assert.deepEqual(automatic.automations[0].defaultSchedule, { kind: 'event' })
   assert(pure.tools.every((tool) => tool.level === 'read'))
   assert.throws(() => defineReleaseAutomation({ ...adapter, trackOnly: ['sit'] }), /submit/)
   assert.throws(() => defineReleaseAutomation({ ...adapter, async send() {} }), /receipt/)

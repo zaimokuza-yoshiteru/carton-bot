@@ -19,6 +19,8 @@
     "definitions.d.ts",
     "display.js",
     "display.d.ts",
+    "errors.js",
+    "errors.d.ts",
     "store.js",
     "store.d.ts"
   ],

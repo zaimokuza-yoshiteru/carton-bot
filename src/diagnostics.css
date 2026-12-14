@@ -75,10 +75,6 @@ dialog.wide:has(.diagnostic) {
   scrollbar-color: color-mix(in srgb, var(--quiet-ink) 55%, transparent) transparent;
   scroll-padding-top: 100px;
 }
-.diagnostic-body:focus-visible {
-  outline: 2px solid var(--field-focus);
-  outline-offset: 1px;
-}
 .diagnostic p {
   margin: 7px 0;
   color: var(--quiet-ink);
@@ -296,8 +292,13 @@ dialog.wide:has(.diagnostic) {
 .log-table > div + div {
   border-top: 1px solid var(--border);
 }
-.log-table > div:hover {
+.diagnostic-row:has(.inspect-row:focus-visible) {
   background: var(--surface-log);
+}
+@media (hover: hover) {
+  .diagnostic-row:hover {
+    background: var(--surface-log);
+  }
 }
 .log-table time,
 .log-table code {

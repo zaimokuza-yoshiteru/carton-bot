@@ -6,6 +6,8 @@ export type Schedule = {
   schedule: AutomationSchedule
   nextAt?: number
   needsReview?: true
+  /** Absent in legacy records and personal overrides, including an explicit stop. */
+  followsDefault?: true
 }
 
 export type RunRow = Pick<
@@ -64,6 +66,9 @@ export class AutomationStore {
     this.db
       .prepare('INSERT OR REPLACE INTO schedules VALUES(?,?,?)')
       .run(id, signature, JSON.stringify(schedule))
+  }
+  removeSchedule(id: string) {
+    this.db.prepare('DELETE FROM schedules WHERE id=?').run(id)
   }
   active(id?: string) {
     return (

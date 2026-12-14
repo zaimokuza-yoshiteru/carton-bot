@@ -34,23 +34,13 @@ button {
   cursor: pointer;
   border-radius: 8px;
   transition:
-    background 0.16s,
+    background-color 0.16s,
     color 0.16s,
-    border 0.16s;
-}
-button:not(:disabled):hover {
-  background: #f3f1ec;
-  color: #171711;
+    border-color 0.16s;
 }
 button:disabled {
   cursor: default;
   opacity: 0.55;
-}
-button:focus-visible,
-input:focus-visible,
-g:focus-visible {
-  outline: 2px solid #ba7a41;
-  outline-offset: 2px;
 }
 button > svg,
 h3 svg,
@@ -136,10 +126,6 @@ nav,
   padding: 0 16px;
   box-shadow: 0 2px 4px #4330171a;
 }
-.primary:not(:disabled):hover {
-  background: #45443f;
-  color: white;
-}
 .app {
   display: flex;
   flex-direction: column;
@@ -200,9 +186,6 @@ nav button.active::after {
   position: absolute;
   inset: auto 10px 0;
   border-radius: 4px 4px 0 0;
-}
-nav button:not(:disabled):hover {
-  background: #f6f5ef;
 }
 .right {
   margin-left: auto;
@@ -657,9 +640,10 @@ aside {
   background: #fff;
   border: 1px solid #ddd9cd;
 }
-.buttons button:first-child:hover {
-  color: var(--red);
-  background: #fffcfc;
+@media (hover: hover) {
+  .buttons button:first-child:enabled:hover {
+    color: var(--red);
+  }
 }
 .retry {
   background: var(--pale);
@@ -790,8 +774,6 @@ button.batch {
 }
 .history {
   display: grid;
-  max-height: 52vh;
-  overflow-y: auto;
   margin-top: 10px;
 }
 .history button,

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { ExecutionResult, Executor, PendingAction } from '../executor'
 import { digest } from '../executor/store'
@@ -26,7 +27,9 @@ export type AutomationDefinition = Pick<
 > & {
   type: 'tool' | 'flow'
   name: string
-  /** Bump to invalidate schedules and pending recovery after any semantic change. */
+  /** Applied on startup until the user saves a personal schedule or stops the rule. */
+  defaultSchedule?: AutomationSchedule
+  /** Bump to invalidate personal schedules and pending recovery after any semantic change. */
   version?: string
   /** Pure and deterministic. Accept only opaque references; validate the actual target in your flow. */
   args?: (origin: AutomationOrigin) => Record<string, unknown>
@@ -62,14 +65,21 @@ const schedule = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('daily'), time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }),
   z.strictObject({ kind: z.literal('event') })
 ])
-const storedSchedule = z.strictObject({
-  schedule,
-  nextAt: z.int().positive().optional(),
-  needsReview: z.literal(true).optional()
-})
+const storedSchedule = z
+  .strictObject({
+    schedule,
+    nextAt: z.int().positive().optional(),
+    needsReview: z.literal(true).optional(),
+    followsDefault: z.literal(true).optional()
+  })
+  .refine(({ schedule: { kind }, nextAt, needsReview, followsDefault }) => {
+    if (needsReview && (kind !== 'manual' || followsDefault)) return false
+    return (kind === 'interval' || kind === 'daily') === (nextAt !== undefined)
+  })
 const command = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('list') }),
   z.strictObject({ type: z.literal('configure'), id, schedule }),
+  z.strictObject({ type: z.literal('resetSchedule'), id }),
   z.strictObject({ type: z.literal('run'), id }),
   z.strictObject({
     type: z.literal('decide'),
@@ -97,6 +107,13 @@ export function nextAt(schedule: AutomationSchedule, now: number) {
   return +next
 }
 
+function allowsSchedule(def: AutomationDefinition, { kind }: AutomationSchedule) {
+  if (kind === 'event') return !!def.event
+  return kind === 'manual' || !def.eventOnly
+}
+
+// Timing changes affect future triggers only. Run recovery and personal grants
+// remain bound to the identity of the actual execution target.
 function ruleSignature(def: AutomationDefinition) {
   return digest([
     def.id,
@@ -130,6 +147,11 @@ export function validateAutomations(definitions: readonly AutomationDefinition[]
         throw Error('自动化事件来源与事件码组合无效或重复')
       routes.add(route)
     }
+    if (
+      def.defaultSchedule !== undefined &&
+      (!schedule.safeParse(def.defaultSchedule).success || !allowsSchedule(def, def.defaultSchedule))
+    )
+      throw Error('自动化规则 ' + def.id + ' 的默认触发方式无效')
   }
 }
 
@@ -165,16 +187,42 @@ export class AutomationService {
       }
     }, 1000).unref()
   }
+  private saveSchedule(
+    def: AutomationDefinition,
+    signature: string,
+    personal?: AutomationSchedule
+  ): Schedule {
+    const schedule = personal ?? def.defaultSchedule
+    if (!schedule) throw new InputError('INVALID_AUTOMATION')
+    if (!allowsSchedule(def, schedule)) {
+      if (def.eventOnly) throw new InputError('EVENT_REQUIRED', 403)
+      throw new InputError('INVALID_AUTOMATION')
+    }
+    const settings: Schedule = { schedule, nextAt: nextAt(schedule, Date.now()) }
+    if (!personal) settings.followsDefault = true
+    this.db.save(def.id, signature, settings)
+    return settings
+  }
   private restoreSchedule(def: AutomationDefinition, signature: string): Schedule {
     const saved = this.db.load(def.id)
-    if (!saved) return { schedule: { kind: 'manual' } }
-    const settings = storedSchedule.safeParse(saved.settings).data
-    if (settings) {
-      const { kind } = settings.schedule
-      if (kind === 'manual') return settings
-      const valid = kind === 'event' ? !!def.event : !def.eventOnly && !!settings.nextAt
-      if (valid && saved.signature === signature && !settings.needsReview) return settings
+    const settings = saved && storedSchedule.safeParse(saved.settings).data
+    // Only an explicit code default may follow a revised target without re-enabling.
+    // Never infer this from a personal schedule that happens to match the default.
+    if (!saved || settings?.followsDefault) {
+      if (!def.defaultSchedule) {
+        if (saved) this.db.removeSchedule(def.id)
+        return { schedule: { kind: 'manual' } }
+      }
+      if (
+        settings &&
+        saved?.signature === signature &&
+        isDeepStrictEqual(settings.schedule, def.defaultSchedule)
+      )
+        return settings
+      return this.saveSchedule(def, signature)
     }
+    if (settings?.schedule.kind === 'manual') return settings
+    if (settings && saved.signature === signature && allowsSchedule(def, settings.schedule)) return settings
     // Persist the stop so even rolling back a plugin cannot silently restore an old grant.
     const disabled = { schedule: { kind: 'manual' }, needsReview: true } as const
     this.db.save(def.id, signature, disabled)
@@ -306,7 +354,7 @@ export class AutomationService {
     for (const rule of this.rules.values()) {
       const { schedule, nextAt: due } = rule.settings
       if (!due || due > now || (schedule.kind !== 'interval' && schedule.kind !== 'daily')) continue
-      const following = { schedule, nextAt: nextAt(schedule, now) }
+      const following = { ...rule.settings, nextAt: nextAt(schedule, now) }
       if (
         now - due >= 60_000 ||
         this.db.active(rule.definition.id).length ||
@@ -373,6 +421,8 @@ export class AutomationService {
         eventOnly: d.eventOnly,
         event: d.event,
         ...settings,
+        defaultSchedule: d.defaultSchedule,
+        followsDefault: d.defaultSchedule && !!settings.followsDefault,
         active: active.filter((r) => r.id === d.id).length
       })),
       runs: [...active.reverse(), ...this.db.history()].map((row) => this.view(row)),
@@ -408,20 +458,16 @@ export class AutomationService {
     }
     const rule = this.rules.get(input.id)
     if (!rule) throw new InputError('UNKNOWN_AUTOMATION', 404)
-    if (
-      rule.definition.eventOnly &&
-      (input.type === 'run' || !['manual', 'event'].includes(input.schedule.kind))
-    )
-      throw new InputError('EVENT_REQUIRED', 403)
     if (input.type === 'run') {
+      if (rule.definition.eventOnly) throw new InputError('EVENT_REQUIRED', 403)
       const row = this.launch(rule, 'manual')
       const { traceId, status, code } = this.view(row)
       return this.snapshot({ traceId, status, code, duplicate: false })
     }
-    if (input.schedule.kind === 'event' && !rule.definition.event) throw new InputError('INVALID_AUTOMATION')
-    const settings = { schedule: input.schedule, nextAt: nextAt(input.schedule, Date.now()) }
-    this.db.save(input.id, rule.signature, settings)
-    rule.settings = settings
+    // A retry or a second window should not move a running timer's deadline.
+    if (input.type === 'resetSchedule' && rule.settings.followsDefault) return this.snapshot()
+    const personal = input.type === 'configure' ? input.schedule : undefined
+    rule.settings = this.saveSchedule(rule.definition, rule.signature, personal)
     return this.snapshot()
   }
 

@@ -13,12 +13,23 @@ import {
 import { join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Notice } from '../src/core/activity'
+import type { PetDrag } from '../src/core/desktop'
 import type { State } from '../src/core/runtime'
 import type { WorkspacePlugin } from '../workspace/team'
 import zh from '../src/locales/zh/desktop'
 import en from '../src/locales/en/desktop'
 import { AlertCenter, deliveryFailure, type ReviewEvent } from './alerts'
-import { dock, dueDay, localMinute, petSize, preferences, validTime } from './preferences'
+import {
+  dueDay,
+  legacyCenter,
+  localMinute,
+  petSize,
+  placePet,
+  preferences,
+  validDrag,
+  validTime,
+  type Position
+} from './preferences'
 import type { DailyReport } from '../src/core/usage-report'
 
 const { width, height } = petSize
@@ -50,7 +61,8 @@ export function desktopHost(
   let closed = false
   let loading = false
   const {
-    position: initial,
+    position: legacy,
+    center: initial,
     lastDaily: stamp,
     skipDaily: skip,
     daily: configured,
@@ -60,7 +72,9 @@ export function desktopHost(
     skipDaily = skip
   let shownPreview: string | undefined
   let reportTimer: ReturnType<typeof setInterval> | undefined
-  let position = initial
+  let position =
+    initial ??
+    (legacy && legacyCenter(screen.getDisplayMatching({ ...legacy, width, height }).workArea, legacy))
   const native = new Map<Notification, string | undefined>()
   function send(target: BrowserWindow | undefined, channel: string, payload: unknown) {
     if (target && !target.isDestroyed() && !target.webContents.isDestroyed())
@@ -137,12 +151,14 @@ export function desktopHost(
         JSON.stringify({
           enabled: status.enabled,
           progress: status.progress,
+          snap: status.snap,
           autoHide: status.autoHide,
           daily: configured.enabled,
           time: configured.time,
           lastDaily,
           skipDaily,
-          ...position
+          centerX: position?.x,
+          centerY: position?.y
         }),
         { mode: 0o600 }
       )
@@ -179,22 +195,43 @@ export function desktopHost(
     showWorkspace()
     send(win, 'carton:review', target)
   }
-  function locate() {
-    const { workArea } = position
-      ? screen.getDisplayMatching({ ...position, width, height })
+  let preview: PetDrag | undefined
+  function locate(gesture?: PetDrag) {
+    const dragging = gesture?.phase === 'move'
+    const gripX = gesture?.gripX ?? 0
+    const requested =
+      position && gesture ? { x: position.x + gesture.dx, y: position.y + gesture.dy } : position
+    const display = requested
+      ? screen.getDisplayNearestPoint({ x: requested.x + gripX, y: requested.y })
       : screen.getPrimaryDisplay()
-    const target = dock(workArea, position)
+    const target = placePet(display.workArea, requested, status.snap, dragging, gripX)
     status.edge = target.edge
-    return target.position
+    status.anchor = target.anchor
+    if (!dragging) position = target.center
+    return { ...target.origin, width: target.width, height: target.height }
+  }
+
+  // Pointer deltas refer to the last committed center, even after the window
+  // changes displays or the menu flips. Only persist a completed placement.
+  function move(gesture?: PetDrag) {
+    if (!pet || pet.isDestroyed()) return
+    const bounds = pet.getBounds()
+    const before = status.anchor
+    const edge = status.edge
+    preview = gesture?.phase === 'move' ? gesture : undefined
+    const target = locate(gesture)
+    if (target.width !== bounds.width || target.height !== bounds.height) pet.setBounds(target)
+    else if (target.x !== bounds.x || target.y !== bounds.y) pet.setPosition(target.x, target.y)
+    if (!preview) {
+      save()
+      broadcast()
+    } else if (before?.x !== status.anchor?.x || before?.y !== status.anchor?.y || edge !== status.edge) {
+      send(pet, 'carton:state', status)
+    }
   }
   function clamp() {
-    if (!pet || pet.isDestroyed()) return
-    const [x, y] = pet.getPosition()
-    const target = locate()
-    position = target
-    if (target.x !== x || target.y !== y) pet.setPosition(target.x, target.y)
-    save()
-    broadcast()
+    // Re-evaluate an in-flight preview without rebasing its total pointer delta.
+    move(preview)
   }
   screen.on('display-removed', clamp)
   screen.on('display-metrics-changed', clamp)
@@ -205,6 +242,7 @@ export function desktopHost(
     tray = undefined
     const previous = pet
     pet = undefined
+    preview = undefined
     if (previous && !previous.isDestroyed()) previous.destroy()
     if (win.isMinimized()) win.restore()
     win.show()
@@ -240,8 +278,6 @@ export function desktopHost(
     try {
       const next = new BrowserWindow({
         ...locate(),
-        width,
-        height,
         useContentSize: true,
         title: 'Carton Bot',
         show: false,
@@ -269,18 +305,6 @@ export function desktopHost(
       if (process.platform === 'darwin')
         next.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
       if (process.platform !== 'linux') next.setIgnoreMouseEvents(true, { forward: true })
-      // Wait for the drag to settle before moving the grip to the opposite side.
-      let settle: ReturnType<typeof setTimeout> | undefined
-      next.on('move', () => {
-        clearTimeout(settle)
-        settle = setTimeout(() => {
-          if (next.isDestroyed() || pet !== next) return
-          const [x, y] = next.getPosition()
-          position = { x, y }
-          clamp()
-        }, 180)
-      })
-      next.once('closed', () => clearTimeout(settle))
       const restore = () => {
         if (pet === next && !closed) showWorkspace()
       }
@@ -344,8 +368,8 @@ export function desktopHost(
       openSummary(value)
     } else if (action === 'review' && typeof value === 'string') {
       openReview(value)
-    } else if (action === 'autoHide' && typeof value === 'boolean') {
-      status.autoHide = value
+    } else if ((action === 'autoHide' || action === 'snap') && typeof value === 'boolean') {
+      status[action === 'snap' ? 'snap' : 'autoHide'] = value
       save()
       broadcast()
     } else if (action === 'workspace') {
@@ -360,6 +384,9 @@ export function desktopHost(
       save()
     } else if (action === 'snooze' && (value === 0 || value === 15)) center.snooze(value)
     else if (fromPet) {
+      if (action === 'movePet' && position && validDrag(value)) {
+        move(value.phase === 'cancel' ? undefined : value)
+      }
       if (action === 'hover' && typeof value === 'boolean' && process.platform !== 'linux')
         pet?.setIgnoreMouseEvents(!value, { forward: true })
       if (action === 'dismiss') center.dismiss()

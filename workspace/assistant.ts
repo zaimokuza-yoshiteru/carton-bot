@@ -3,7 +3,8 @@ import zh from '../src/locales/zh/service'
 import en from '../src/locales/en/service'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { Executor, type ExecutionResult } from '../executor'
+import { Executor, type ExecutionResult, type ErrorCatalog } from '../executor'
+import { findDiagnostic, diagnosticKeySchema } from './diagnostics'
 import { InputError, type Monitor } from '../local/monitor'
 import { isDirect, plan, type Model } from './planner'
 import type { Conversation, Turn, Field } from './contracts'
@@ -30,7 +31,7 @@ const ask = state.extend({
   expectedApprovalRequired: z.boolean().optional()
 })
 const approval = state.extend({ approvalRequired: z.boolean() })
-const explain = state.extend({ traceId: z.uuid() })
+const explain = z.union([state.extend({ traceId: z.uuid() }), state.extend({ event: diagnosticKeySchema })])
 const decide = state.extend({ id: z.string().min(1).max(128), decision: z.enum(['approved', 'rejected']) })
 type Session = { turns: Turn[]; busy: boolean; running?: Conversation['running']; lastSeen: number }
 export type ApprovalNotice = { sessionId: string; taskId: string; expiresAt: number }
@@ -44,9 +45,13 @@ const errors = new Set([
 ])
 
 // Translate host notices only. Leave model answers, tool results and consent previews verbatim.
-function displayTurn(turn: Turn, language: Locale): Turn {
-  if (language === 'zh' || !Object.hasOwn(en, turn.code)) return turn
+function displayTurn(turn: Turn, language: Locale, catalog?: ErrorCatalog): Turn {
+  if (language === 'zh') return turn
   const suffix = turn.text.includes('不会回滚') ? ' ' + en.priorWrites : ''
+  const entry = catalog?.[turn.code]
+  if (entry)
+    return { ...turn, text: [entry.title.en, entry.suggestion?.en].filter(Boolean).join(' ') + suffix }
+  if (!Object.hasOwn(en, turn.code)) return turn
   return { ...turn, text: en[turn.code as keyof typeof en] + suffix }
 }
 
@@ -81,6 +86,7 @@ export class Assistant {
     private executor: Executor,
     private monitor: Monitor,
     private policy: {
+      readonly errors?: ErrorCatalog
       readonly approvalRequired: boolean
       language(): Locale
       operations: ReadonlyMap<string, string>
@@ -107,7 +113,7 @@ export class Assistant {
     const language = this.policy.language()
     const words = language === 'en' ? en : zh
     return {
-      turns: session.turns.map((turn) => displayTurn(turn, language)),
+      turns: session.turns.map((turn) => displayTurn(turn, language, this.policy.errors)),
       model: !!this.model,
       dryRun: this.policy.dryRun,
       approvalRequired: this.policy.approvalRequired,
@@ -201,7 +207,11 @@ export class Assistant {
       if (!data.success) throw new InputError('INVALID_REQUEST')
       if (!this.model) throw new InputError('AI_UNAVAILABLE', 409)
       if (waiting) throw new InputError('CONFIRM_REQUIRED', 409)
-      const run = this.policy.findRun?.(data.data.traceId)
+      const event = 'event' in data.data ? findDiagnostic(this.monitor, data.data.event) : undefined
+      const run =
+        'traceId' in data.data
+          ? this.policy.findRun?.(data.data.traceId)
+          : event && { status: event.status ?? event.level, code: event.code, op: event.op, wait: undefined }
       if (!run) throw new InputError('RUN_EXPIRED', 409)
       if (this.sessions.size >= 32 && !this.sessions.has(sessionId))
         throw new InputError('SESSION_LIMIT', 429)
@@ -215,8 +225,8 @@ export class Assistant {
       })
       const prompt =
         this.policy.language() === 'en'
-          ? 'Explain this automation status and suggest read-only checks. Separate known facts from guesses. No actions. '
-          : '请解释以下自动化状态，区分已知事实和推测，建议下一步只读检查。不要执行操作。'
+          ? 'Explain this status and suggest read-only checks. Separate known facts from guesses. No actions. '
+          : '请解释以下状态，区分已知事实和推测，建议下一步只读检查。不要执行操作。'
       this.sessions.set(sessionId, session)
       action = this.run(sessionId, session, prompt + facts, true)
     } else if (path === '/api/assistant/ask') {

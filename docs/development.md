@@ -27,7 +27,7 @@ npm test
 
 - 在 `team/index.ts` 组合自己审核过的插件。普通宿主按需加载这个入口。`workspace/settings.ts` 负责用户配置和插件类型，`workspace/team.ts` 保留已有导入路径。不要在模块被导入时登录、创建计时器或发请求。
 - [演练目录](../examples/index.ts)仅装配内置只读工具。[查询演练](../examples/inquiries.ts)共享检查步骤，渠道只决定如何定位输入和组织输出。[发布模板](../examples/automation-release.ts)可以按需替换，注册前不执行。不要在调度器里判断工具名，也不要把审核过的样例标识当成用户授权。宿主会忽略插件自行声明的 `demo` 和 `guide`。
-- [自动化服务](../workspace/automation.ts)负责触发、防重和恢复。[执行器](../executor/index.ts)负责决定能否执行。替换流程前保留原事件映射与去重记录，更改行为时递增 `version`。先用相同输入跑两版只读测试，再停掉旧触发、核实未完成任务、重启并重新启用。不要让两版同时交付。
+- [自动化服务](../workspace/automation.ts)负责触发、防重和恢复。[执行器](../executor/index.ts)负责决定能否执行。替换流程前保留原事件映射与去重记录，更改行为时递增 `version`。先用相同输入跑两版只读测试并核实未完成任务。采用[代码默认值](automation.md#注册自己的任务)的规则会在重启时跟随变更，个人启用的计划遇到目标变更会暂停待核对。不要让两版同时交付。
 - [模拟器](../src/simulator/connectors.ts)的展示配置和静态流程与已注册能力分开。网页只根据宿主目录和状态显示工作网络。[布局](../src/network/layout.ts)与缩放、选择交互分开，[导航](../src/shell/Navigation.tsx)和[任务轨道](../src/shell/Feed.tsx)各自维护。自动化的[读取和提交](../src/automation/useAutomation.ts)、[规则选择](../src/automation/RulePicker.tsx)、[触发表单](../src/automation/TriggerForm.tsx)与[运行详情](../src/automation/RunDetails.tsx)分开验证。
 
 ### 一条请求经过哪些模块
@@ -50,6 +50,16 @@ npm test
 | `node build/scripts/desktop-smoke.js`               | 安装 Electron 并构建后验证模拟器与团队模型的桌面入口                                     |
 | `npm run check:tools -- integrations/registry.json` | 校验公开注册表示例                                                                       |
 | `npm run format:check`                              | 检查格式，必要时用 Prettier 格式化本次改动的文件                                         |
+
+### 检查界面的交互状态
+
+公共规则见 [interactions.css](../src/interactions.css)，输入、下拉和搜索框见 [controls.css](../src/controls.css)，弹窗的焦点管理见 [focus.ts](../src/focus.ts)。
+
+- 先用鼠标选中一项，再移入、按下和移开。选中、危险操作和开关的颜色应保持可辨。按钮用 `background-color` 设置底色，公共规则用 `background-image` 叠加反馈。检查 `disabled` 和 `aria-disabled` 两种状态。后者仍需在事件处理函数里阻止执行。
+- 用 Tab 和 Shift+Tab 依次检查按钮、折叠标题、搜索框和滚动区域。每次只显示一处清晰的焦点标记，贴边控件使用内侧轮廓。工作网络的焦点描边随形状显示，缩放时保持线宽。切换中英文、浅深色及系统高对比度后复测。
+- 主导航入口统一切换页面，用 `aria-current="page"` 标记当前项。检查 Tab 提示与下划线之间留有空隙，按 Enter 或空格切页后焦点到达新页面的标题或主区域。[列表页与报表](../src/shell/ActivityPage.tsx)共享标题、辅助说明和页面操作区。详情和编辑使用局部弹层。
+- 从「任务历史」用 Enter 打开详情，切换关联事件，再按 Esc 返回列表。阅读标题可以使用 `tabIndex={-1}` 和 `data-focus-anchor` 接收程序焦点。可操作元素保留 `:focus-visible`。关闭弹层后，键盘应能从刚才的按钮继续操作。内联确认优先聚焦取消按钮。
+- 构建后运行 `npm run test:ui`。浏览器回归按实际计算样式和焦点位置断言，入口包括[交互状态](../scripts/interaction-smoke.ts)、[网络](../scripts/network-smoke.ts)、[对话](../scripts/chat-smoke.ts)和[历史详情](../scripts/records-smoke.ts)。
 
 ### Windows 持续集成
 

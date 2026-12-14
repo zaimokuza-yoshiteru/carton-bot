@@ -7,6 +7,7 @@ export default {
   inUse: '任务中',
   flowType: '流程',
   configureGroups: '分组配置',
+  matrixHint: '按岗位查看工具和最近活动。分组配置只影响展示，执行权限保持不变。',
   searchMatrix: '搜索工具矩阵',
   matrixPlaceholder: '查找工具、岗位或流程依赖',
   matrixEmpty: '没有符合条件的工具',

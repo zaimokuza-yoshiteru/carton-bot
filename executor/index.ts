@@ -10,6 +10,7 @@ import {
   type FlowStep
 } from './definitions'
 import { Store, digest, type Status, type Origin } from './store'
+import { registeredCode, validateErrorCatalog, type ErrorCatalog } from './errors'
 
 export {
   defineFlow,
@@ -22,6 +23,7 @@ export {
   type Context
 } from './definitions'
 export type { ActionDisplay, Role, ToolDisplay } from './display'
+export { ToolError, validateErrorCatalog, type ErrorCatalog } from './errors'
 
 export type StepEvent = {
   v: 1
@@ -42,6 +44,8 @@ const heartbeatMs = 60_000
 export type ExecutorOptions = {
   tools: readonly Tool[]
   flows?: readonly Flow[]
+  /** Static, display-safe descriptions for ToolError. Retry hints never initiate another call. */
+  errors?: ErrorCatalog
   database?: string
   levels?: readonly Level[]
   dryRun?: boolean
@@ -123,6 +127,7 @@ function sanitized(text: string, credentials: Context['credentials']) {
 
 export class Executor {
   private readonly defs: Definitions
+  private readonly errors: ErrorCatalog
   private readonly store: Store
   private readonly options: ExecutorOptions
   private readonly pending = new Map<string, Pending>()
@@ -134,6 +139,7 @@ export class Executor {
 
   constructor(options: ExecutorOptions) {
     this.options = { ...options }
+    this.errors = validateErrorCatalog(options.errors)
     this.defs = new Definitions(options.tools, options.flows ?? [], options.levels ?? ['read'])
     const ttl = options.confirmationMs ?? 600_000
     if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 15 * 60_000)
@@ -367,6 +373,16 @@ export class Executor {
     return { traceId: call.run.traceId, status, code, text }
   }
 
+  private failure(call: Call, error: unknown, fallback: 'TOOL_FAILED' | 'VERIFY_FAILED') {
+    const code = registeredCode(error, this.errors)
+    if (code) {
+      const { title, suggestion } = this.errors[code]
+      return this.finish(call, 'failed', code, suggestion ? title.zh + ' ' + suggestion.zh : title.zh)
+    }
+    const text = fallback === 'VERIFY_FAILED' ? '步骤校验失败。' : '工具调用失败，请按轨迹编号核对。'
+    return this.finish(call, 'failed', fallback, text)
+  }
+
   private async execute(run: Run, approval?: Pending): Promise<ExecutionResult> {
     this.active++
     try {
@@ -413,8 +429,8 @@ export class Executor {
             ready = !step.wait || verdict(step.wait.until(outcome))
             if (ready && step.verify && !verdict(step.verify(outcome)))
               return this.finish(call, 'blocked', 'VERIFY_FAILED', '步骤校验未通过。')
-          } catch {
-            return this.finish(call, 'failed', 'VERIFY_FAILED', '步骤校验失败。')
+          } catch (error) {
+            return this.failure(call, error, 'VERIFY_FAILED')
           }
           if (step.wait && !ready) {
             if (recheck)
@@ -458,6 +474,7 @@ export class Executor {
     const resources = tool.resources ?? []
     if (!this.store.lock(resources))
       return this.finish(call, 'blocked', 'RESOURCE_BUSY', '所需资源正在使用中。')
+    let inHandler = false
     try {
       const secrets: Record<string, string> = Object.create(null)
       try {
@@ -525,13 +542,14 @@ export class Executor {
       }
       if (ctx.signal.aborted) return stopped(traceId)
       this.emit(call, 'running', 'TOOL_STARTED')
+      inHandler = true
       const output = await tool.handler(structuredClone(args), ctx)
       if (typeof output !== 'string') throw Error()
       return tool.sensitive ? '敏感结果已隐藏。' : sanitized(output, secrets)
-    } catch {
+    } catch (error) {
       if (this.controller.signal.aborted) return stopped(traceId)
       if (Date.now() >= deadline) return this.finish(call, 'failed', 'WAIT_TIMEOUT', '等待条件超时。')
-      return this.finish(call, 'failed', 'TOOL_FAILED', '工具调用失败，请按轨迹编号核对。')
+      return this.failure(call, inHandler ? error : undefined, 'TOOL_FAILED')
     } finally {
       this.store.unlock(resources)
     }

@@ -64,6 +64,15 @@ export default {
   run: 'Run now',
   nextAt: 'Next run {time}',
   configure: 'Edit trigger',
+  followCode: 'Follow code',
+  scheduleChanged:
+    'The trigger has changed. Close this dialog and review the current settings before editing again.',
+  personal: 'Personal setting',
+  codeDefault: 'Code default · {schedule}. Select “Follow code” in Edit trigger to use it.',
+  disableTrigger: 'Disable trigger',
+  followHint: 'The trigger follows the code default. Restart the local service to apply code changes.',
+  personalHint:
+    'Personal settings take priority. A disabled trigger stays off across restarts and code updates.',
   frequency: 'Trigger',
   every: 'Interval in minutes (1–1440)',
   at: 'Local time',

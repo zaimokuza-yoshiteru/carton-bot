@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   X
 } from 'lucide-react'
+import { describeCode } from './records'
 import { bridge } from './client'
 import { names, nodeFor, roleByNode, roles } from './core/catalog'
 import { last, type Task } from './core/runtime'
@@ -37,6 +38,7 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
       <div className="trace-steps">
         {task.truncated && <small>{t('recentSteps')}</small>}
         {task.events.map((item, index) => {
+          const definition = item.code && describeCode(item.code)
           const current = index === task.events.length - 1
           const node = nodeFor(item)
           const role = roleByNode.get(node)
@@ -67,6 +69,7 @@ function Steps({ task, readOnly, paused }: { task: Task; readOnly: boolean; paus
                 <small>{role ? roles[role].title + '  /  ' + names.get(node) : t('localDispatcher')}</small>
                 {(monitoring || item.status !== 'waiting') && (
                   <p title={item.summary}>
+                    {definition && <>{definition.title} · </>}
                     {item.status === 'waiting' && item.wait ? waitLabel(item.wait) : item.summary}
                   </p>
                 )}

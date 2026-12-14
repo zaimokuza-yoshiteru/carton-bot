@@ -39,6 +39,9 @@ export type Status = keyof typeof labels
 export type Trace = {
   version: 1
   eventId: string
+  code?: string
+  source?: string
+  durationMs?: number
   sequence: number
   taskId: string
   timestamp: number
@@ -55,6 +58,7 @@ export type Task = ReturnType<typeof plan> & {
   id: string
   scenario: Scenario | 'external'
   traceId?: string
+  imported?: boolean
   // Reviewed, static automation label supplied by the host. Never accepted from an event.
   taskTitle?: { zh: string; en: string }
   usage?: UsageSummary
@@ -74,13 +78,15 @@ export type Bridge = {
 }
 
 export const last = (task: Task) => task.events[task.events.length - 1]
+export function externalStatus(status: Status, code?: string) {
+  if (status === 'failed') return t('failedExternal')
+  if (status === 'waiting' && code !== 'CONFIRM_REQUIRED') return t('waitingExternal')
+  return labels[status]
+}
 export function taskLabel(task: Task) {
   const event = last(task)
-  if (task.scenario === 'external') {
-    if (event.status === 'failed') return t('failedExternal')
-    if (event.status === 'waiting' && !event.summary.startsWith('CONFIRM_REQUIRED ·'))
-      return t('waitingExternal')
-  }
+  if (task.scenario === 'external')
+    return externalStatus(event.status, event.code ?? event.summary.split(' · ')[0])
   return labels[event.status]
 }
 export const active = (task: Task) =>

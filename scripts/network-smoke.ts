@@ -47,6 +47,9 @@ export async function checkToolkits(browser: Browser) {
     await stack.press('Space')
     await popup.locator('[data-tool="digest"]').click()
     await page.locator('.spec').getByText('digest.read', { exact: true }).waitFor()
+    const folder = page.locator('.tree summary').first()
+    await folder.press('Space')
+    assert.equal(await folder.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid')
     await page.keyboard.press('Escape')
 
     await page.locator('.tasklist button').click()
@@ -143,6 +146,15 @@ export async function checkToolkits(browser: Browser) {
     await page.keyboard.press('Tab')
     const firstStation = page.locator('.drawing .station-target:focus')
     await firstStation.waitFor()
+    const ring = firstStation.locator('.kit-chip, .worker-tag rect, .tool-label').first()
+    await ring.waitFor()
+    assert.deepEqual(
+      await ring.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return [style.strokeWidth, style.vectorEffect]
+      }),
+      ['2.5px', 'non-scaling-stroke']
+    )
     assert.ok(
       await firstStation.evaluate((el) => {
         const frame = el.closest('.drawing')!.getBoundingClientRect()

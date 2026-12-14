@@ -46,18 +46,19 @@
   font-size: 14px;
   line-height: 1.5;
   box-shadow: 0 1px 2px #36280908;
-  &:where(:hover:not(:disabled)) {
-    border-color: var(--field-muted);
+  @media (hover: hover) {
+    &:where(:hover:not(:focus-within, :disabled, :has(> input:disabled))) {
+      border-color: var(--field-muted);
+    }
   }
-  &:focus-within {
-    border-color: var(--field-focus);
-    outline: 2px solid color-mix(in srgb, var(--field-focus) 24%, transparent);
+  &:is(:focus-visible, :has(> input:focus-visible)) {
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
   }
-  &:is(:user-invalid, [aria-invalid='true']) {
+  &:is(:user-invalid, [aria-invalid='true'], :has(> input:is(:user-invalid, [aria-invalid='true']))) {
     border-color: var(--red);
   }
-  &:is(:disabled, :has(input:disabled)) {
+  &:is(:disabled, :has(> input:disabled)) {
     background-color: var(--pale);
     border-color: var(--border);
     color: var(--field-muted);
@@ -80,7 +81,7 @@
   height: 17px;
   color: var(--field-muted);
 }
-.search:focus-within > svg {
+.search:has(> input:focus-visible) > svg {
   color: var(--field-focus);
 }
 .app .search input {
@@ -154,11 +155,11 @@
         background: var(--field-selected);
         font-weight: 600;
       }
-      &:hover:not(:disabled) {
+      &:hover:not(:disabled, :checked) {
         background: var(--pale);
       }
       &:focus-visible {
-        outline: 2px solid var(--field-focus);
+        outline: 2px solid var(--focus-ring);
         outline-offset: -2px;
       }
       &:disabled {
@@ -171,21 +172,10 @@
 .app input:is([type='checkbox'], [type='radio'], [type='range']) {
   cursor: pointer;
   &:focus-visible {
-    outline: 2px solid var(--field-focus);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
   &:disabled {
     cursor: not-allowed;
-  }
-}
-@media (forced-colors: active) {
-  .app
-    :is(
-      .search:focus-within,
-      input:not(.search input):focus-visible,
-      select:focus-visible,
-      textarea:focus-visible
-    ) {
-    outline: 2px solid Highlight;
   }
 }

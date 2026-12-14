@@ -135,11 +135,12 @@
   color: var(--spot);
   width: 16px;
 }
-.starters button:not(:disabled):hover,
-.option:hover {
-  color: var(--spot);
-  border-color: color-mix(in srgb, var(--spot) 40%, transparent);
-  background: var(--warm);
+@media (hover: hover) {
+  :is(.starters button, .option):enabled:hover {
+    color: var(--spot);
+    border-color: color-mix(in srgb, var(--spot) 40%, transparent);
+    background: var(--warm);
+  }
 }
 .turns {
   width: min(100%, 760px);
@@ -292,11 +293,22 @@
     0 10px 28px var(--shadow),
     0 2px 7px var(--shadow);
 }
-.composer:focus-within {
-  border-color: #cb844a;
-  box-shadow:
-    0 0 0 3px #c078341c,
-    0 10px 28px var(--shadow);
+/* The capability picker and the send button have their own focus indicators. */
+@media (hover: hover) {
+  .composer:has(> textarea:enabled:hover:not(:focus)) {
+    border-color: var(--field-muted);
+  }
+}
+.composer:has(> textarea:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+.composer:has(> textarea:disabled) {
+  background: var(--soft);
+}
+.composer textarea:disabled {
+  cursor: not-allowed;
+  color: var(--quiet);
 }
 .composer textarea {
   display: block;
@@ -326,6 +338,10 @@
   font-size: 13px;
   gap: 4px;
 }
+.cap-toggle[aria-expanded='true'] {
+  color: var(--field-focus);
+  background-color: var(--field-selected);
+}
 .model-mode {
   font-size: 12px;
   color: var(--quiet);
@@ -352,10 +368,11 @@
 .chat-send:disabled {
   opacity: 0.62;
 }
-.chat-send:not(:disabled):hover,
-.ink .chat-send:not(:disabled):hover {
-  color: white;
-  background: #b55c26;
+@media (hover: hover) {
+  .chat-send:enabled:hover {
+    color: white;
+    background: #ac531d;
+  }
 }
 .privacy {
   font-size: 12px;
@@ -412,11 +429,10 @@
   font-size: 11px;
   padding-inline: 6px;
 }
-.chat-run .trace-id:hover {
-  text-decoration: underline;
-}
-.chat-side .capabilities button:not(:disabled):hover {
-  background: var(--soft);
+@media (hover: hover) {
+  .chat-run .trace-id:enabled:hover {
+    text-decoration: underline;
+  }
 }
 .capabilities em:not([data-read]) {
   color: var(--spot);
@@ -574,7 +590,11 @@
   min-width: 0;
 }
 .tool-fields p[role='alert'] {
-  color: var(--red);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  border-inline-start: 3px solid var(--red);
+  padding: 9px 12px;
+  justify-content: start;
 }
 .tool-fields button {
   white-space: nowrap;

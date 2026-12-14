@@ -8,6 +8,8 @@ import {
   unlinkSync
 } from 'node:fs'
 import { join } from 'node:path'
+import { z } from 'zod'
+import type { Status } from '../src/core/runtime'
 
 const limit = 2 * 1024 * 1024
 const files = 5
@@ -24,6 +26,9 @@ export interface JournalRow {
   code: string
   traceId?: string
   taskId?: string
+  seq?: number
+  status?: Status
+  count?: number
   polls?: number
   items?: number
   errors?: number
@@ -31,6 +36,45 @@ export interface JournalRow {
   durationMs?: number
   eventId?: string
 }
+
+// A retired source or tool can still have valid records. Check the v1 shape independently
+// of the current registry before a restored row can reach a dashboard, provider or model.
+const opaque = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
+const op = z.string().regex(/^[a-z][a-z0-9_-]{0,47}\.[a-z][a-z0-9_-]{0,47}$/)
+const taskId = z.string().regex(/^CB-[1-9][0-9]{0,15}$/)
+const counter = z.int().nonnegative()
+const envelope = {
+  v: z.literal(1),
+  source: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),
+  code: z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/),
+  level: z.enum(['info', 'warn', 'error']),
+  time: counter,
+  durationMs: counter.max(2147483647).optional()
+}
+const storedRow = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('log'),
+    eventId: opaque.optional(), // Older system logs and poll summaries had no event ID.
+    traceId: opaque.optional(),
+    taskId: taskId.optional(),
+    op: op.optional(),
+    polls: counter.optional(),
+    items: counter.optional(),
+    errors: counter.optional()
+  }),
+  z.strictObject({
+    ...envelope,
+    kind: z.literal('step'),
+    eventId: opaque,
+    traceId: opaque,
+    taskId: taskId.optional(),
+    seq: z.int().min(1).max(2147483647),
+    status: z.enum(['running', 'waiting', 'completed', 'failed', 'blocked', 'rejected']),
+    op
+  }),
+  z.strictObject({ ...envelope, kind: z.literal('poll'), eventId: opaque, count: counter.max(2147483647) })
+])
 
 function fileSize(path: string) {
   if (!existsSync(path)) return 0
@@ -46,6 +90,7 @@ export class Journal {
   pending: string[] = []
   error = ''
   dropped = 0
+  private needsLineBreak = false
 
   constructor(home: string) {
     this.directory = join(home, 'logs')
@@ -57,12 +102,13 @@ export class Journal {
     for (const path of this.paths) {
       if (this.recent.length >= recentLimit) break
       if (!fileSize(path)) continue
-      const lines = readFileSync(path, 'utf8').trim().split('\n').slice(-recentLimit).reverse()
+      const data = readFileSync(path, 'utf8')
+      // An interrupted final write must not consume the first record appended on restart.
+      if (path === this.paths[0]) this.needsLineBreak = !data.endsWith('\n')
+      const lines = data.trim().split('\n').slice(-recentLimit).reverse()
       for (const line of lines) {
         try {
-          const parsed = JSON.parse(line)
-          if (parsed?.v === 1 && typeof parsed.code === 'string' && typeof parsed.time === 'number')
-            this.recent.push(parsed)
+          this.recent.push(storedRow.parse(JSON.parse(line)))
         } catch {
           this.error = '检测到损坏的日志行，已跳过'
         }
@@ -79,7 +125,7 @@ export class Journal {
       this.dropped++
     }
     this.pending.push(JSON.stringify(row) + '\n')
-    if (this.pending.length >= 128 && !this.error) this.flush()
+    if (this.pending.length >= 128 && this.error !== problem) this.flush()
   }
 
   flush() {
@@ -88,15 +134,17 @@ export class Journal {
       if (!lstatSync(this.directory).isDirectory()) throw Error(problem)
       const text = this.pending.join('')
       const current = this.paths[0]
-      if (fileSize(current) + Buffer.byteLength(text) > limit) {
+      if (fileSize(current) + Number(this.needsLineBreak) + Buffer.byteLength(text) > limit) {
         this.paths.forEach(fileSize)
         const oldest = this.paths[files - 1]
         if (existsSync(oldest)) unlinkSync(oldest)
         for (let index = files - 1; index > 0; index--) {
           if (existsSync(this.paths[index - 1])) renameSync(this.paths[index - 1], this.paths[index])
         }
+        this.needsLineBreak = false
       }
-      appendFileSync(current, text, { mode: 0o600 })
+      appendFileSync(current, this.needsLineBreak ? '\n' + text : text, { mode: 0o600 })
+      this.needsLineBreak = false
       this.pending.length = 0
       this.error = ''
     } catch {
@@ -110,6 +158,7 @@ export class Journal {
     for (const path of this.paths) if (existsSync(path)) unlinkSync(path)
     this.pending.length = 0
     this.recent.length = 0
+    this.needsLineBreak = false
     this.dropped = 0
     this.error = ''
   }

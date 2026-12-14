@@ -44,13 +44,6 @@ body:has(.pet-root) {
 .pet-root button {
   -webkit-app-region: no-drag;
 }
-.pet-root button:not(:disabled):hover {
-  background: var(--soft);
-  color: var(--ink);
-}
-.pet-root button:focus-visible {
-  outline-offset: -2px;
-}
 .pet-dock,
 .pet-popover {
   position: absolute;
@@ -59,8 +52,8 @@ body:has(.pet-root) {
   box-shadow: var(--shadow);
 }
 .pet-dock {
-  bottom: 23px;
-  right: 107px;
+  top: calc(var(--pet-y) + 5px);
+  right: calc(100% - var(--pet-x) + 45px);
   border-radius: 18px;
   color: var(--subtle);
   display: flex;
@@ -75,22 +68,30 @@ body:has(.pet-root) {
   width: 28px;
   height: 28px;
 }
-.pet-grip {
-  -webkit-app-region: drag;
+.pet-grip,
+.pet-root .pet-face {
   cursor: grab;
+  touch-action: none;
+}
+.pet-root[data-dragging='true'] :is(.pet-grip, .pet-face) {
+  cursor: grabbing;
+}
+.pet-root[data-dragging='true'] .pet-popover {
+  visibility: hidden;
+}
+.pet-root[data-dragging='true'] .pet-dock {
+  /* Preserve pointer capture without flashing the controls across the face. */
+  opacity: 0;
 }
 .pet-face {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
+  left: calc(var(--pet-x) - 52px);
+  top: calc(var(--pet-y) - 52px);
   width: 104px;
   height: 104px;
   border-radius: 50%;
   --eye-x: -6px;
   --eye-y: -1px;
-}
-.pet-root .pet-face:not(:disabled):hover {
-  background: transparent;
 }
 .pet-face > :is(svg, video) {
   width: 100%;
@@ -101,9 +102,11 @@ body:has(.pet-root) {
 .pet-face .pet-video {
   padding: 4px;
 }
-.pet-face:hover {
-  --eye-x: -1px;
-  --eye-y: 0;
+@media (hover: hover) {
+  .pet-face:enabled:hover {
+    --eye-x: -1px;
+    --eye-y: 0;
+  }
 }
 .pet-root:has(.pet-popover) .pet-face {
   --eye-x: -11px;
@@ -135,18 +138,21 @@ body:has(.pet-root) {
   background: var(--waiting);
 }
 .pet-popover {
-  right: 18px;
-  bottom: 123px;
+  --panel-left: clamp(18px, var(--pet-x) - 159px, 24px);
+  --tip: calc(var(--pet-x) - var(--panel-left));
+  left: var(--panel-left);
+  bottom: calc(100% - var(--pet-y) + 61px);
+  max-height: calc(var(--pet-y) - 76px);
   width: min(318px, 100% - 36px);
   border-radius: 18px;
-  transform-origin: calc(100% - 44px) bottom;
+  transform-origin: var(--tip) bottom;
   animation: pet-appear 170ms ease-out;
 }
 .pet-popover::after {
   content: '';
   position: absolute;
   bottom: -7px;
-  right: 37px;
+  left: calc(var(--tip) - 7px);
   width: 12px;
   height: 12px;
   background: inherit;
@@ -156,8 +162,10 @@ body:has(.pet-root) {
   transform: rotate(45deg);
   pointer-events: none;
 }
-.pet-bubble:not([data-template='approval']):has(.pet-message:hover)::after {
-  background: var(--soft);
+@media (hover: hover) {
+  .pet-bubble:not([data-template='approval']):has(.pet-message:enabled:hover)::after {
+    background: color-mix(in srgb, var(--ink) 7%, var(--card));
+  }
 }
 @keyframes pet-appear {
   from {
@@ -165,7 +173,12 @@ body:has(.pet-root) {
     transform: translateY(4px) scale(0.97);
   }
 }
+.pet-bubble {
+  display: flex;
+  flex-direction: column;
+}
 .pet-message {
+  overflow-y: auto;
   width: 100%;
   padding: 13px 15px 15px;
   display: grid;
@@ -240,7 +253,6 @@ body:has(.pet-root) {
   display: flex;
   flex-direction: column;
   padding: 6px 8px 8px;
-  max-height: calc(100% - 138px);
 }
 .pet-heading,
 .pet-actions {
@@ -364,9 +376,8 @@ body:has(.pet-root) {
   background: var(--ink);
   color: var(--card);
 }
-.pet-root .pet-decision button:last-child:hover {
-  background: var(--tone);
-  color: var(--card);
+.pet-decision button:last-child:focus-visible {
+  outline-offset: 2px;
 }
 .pet-pending {
   position: absolute;
@@ -384,26 +395,45 @@ body:has(.pet-root) {
   font-weight: 600;
   gap: 3px;
 }
-.pet-root[data-edge='left'] .pet-dock {
-  left: 107px;
+.pet-root[data-left='true'] .pet-dock {
+  left: calc(var(--pet-x) + 45px);
   right: auto;
   flex-direction: row-reverse;
 }
-.pet-root[data-edge='left'] .pet-popover {
-  left: 18px;
-  right: auto;
-  transform-origin: 44px bottom;
+.pet-root[data-below='true'] .pet-popover {
+  top: calc(var(--pet-y) + 61px);
+  bottom: auto;
+  max-height: calc(100% - var(--pet-y) - 76px);
+  transform-origin: var(--tip) top;
 }
-.pet-root[data-edge='left'] .pet-popover::after {
-  left: 37px;
-  right: auto;
+.pet-root[data-below='true'] .pet-popover::after {
+  top: -7px;
+  bottom: auto;
+  transform: rotate(225deg);
 }
-.pet-root[data-edge='left'] .pet-face {
-  left: 10px;
-  right: auto;
+@media (max-height: 351px) {
+  /* A very short work area cannot reserve a panel above or below the face. */
+  .pet-root .pet-popover,
+  .pet-root[data-below='true'] .pet-popover {
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    max-height: calc(100% - 16px);
+    overflow: auto;
+    animation: none;
+    z-index: 1;
+  }
+  .pet-popover::after {
+    display: none;
+  }
+}
+.pet-root[data-left='true'] .pet-face {
   --eye-x: 7px;
 }
-.pet-root[data-edge='left'] .pet-pending {
+.pet-root[data-below='true']:has(.pet-popover) .pet-face {
+  --eye-y: 15px;
+}
+.pet-root[data-left='true'] .pet-pending {
   right: 8px;
   left: auto;
 }

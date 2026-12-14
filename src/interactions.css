@@ -1,0 +1,110 @@
+/* A theme-aware ring for HTML, network shapes, composite fields and the pet window. */
+:root {
+  --focus-ring: #a54c13;
+}
+@media (forced-colors: none) {
+  .app.ink,
+  .pet-root[data-dark='true'] {
+    --focus-ring: #ffc18b;
+  }
+}
+
+/* Include native disclosures and keyboard-scrollable regions. Fields and SVG nodes
+   draw on their own surfaces. A reading target is never an interactive control. */
+:focus-visible:where(:not(input, textarea, select, option, svg, svg *, [data-focus-anchor])) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+:where(button, summary, a[href]):focus-visible {
+  outline-offset: 2px;
+}
+[data-focus-anchor][tabindex='-1']:focus {
+  outline: none;
+}
+
+/* Keep edge-to-edge controls' outlines inside the scrolling viewport. */
+:is(
+    .history,
+    .tree,
+    .matrix-body,
+    .capabilities,
+    .group-list,
+    .alert-rows,
+    .tasklist,
+    .logs,
+    .tracks,
+    .kit-pop-list,
+    .trace-groups,
+    .pet-root
+  )
+  :is(button, summary):focus-visible {
+  outline-offset: -2px;
+}
+
+/* Keep the full hit area. The compact keyboard marker and pointer tint stay
+   clear of the current-page underline even in a two-row navigation bar. */
+header nav button {
+  &::before {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset: 0;
+    margin-block: auto;
+    height: min(34px, calc(100% - 10px));
+    border-radius: 8px;
+    background: var(--nav-tint, transparent);
+  }
+  &:focus-visible {
+    outline: none;
+  }
+  &:focus-visible::before {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+  @media (hover: hover) {
+    &:enabled:hover {
+      --nav-tint: color-mix(in srgb, currentColor 7%, transparent);
+    }
+  }
+  &:enabled:active {
+    --nav-tint: color-mix(in srgb, currentColor 15%, transparent);
+  }
+}
+
+/* Reserve background-image for feedback. Set a button's semantic fill with
+   background-color, so hover and press cannot erase selection or switch state. */
+:is(button:enabled, summary):not([aria-disabled='true'], .pet-face, header nav button) {
+  @media (hover: hover) {
+    &:hover {
+      background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+      --hover-tint: color-mix(in srgb, currentColor 7%, transparent);
+    }
+  }
+  &:active {
+    background-image: linear-gradient(var(--press-tint), var(--press-tint));
+    --press-tint: color-mix(in srgb, currentColor 15%, transparent);
+  }
+}
+button[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --focus-ring: Highlight;
+  }
+  button:is([aria-pressed='true'], [aria-current='true'], [aria-current='page']) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  button[role='switch'][aria-disabled='true'] {
+    color: GrayText;
+  }
+  .app .alert-center [role='switch'] {
+    border: 1px solid ButtonText;
+    padding: 2px;
+  }
+  .app .alert-center [role='switch'] span {
+    background: ButtonText;
+  }
+}

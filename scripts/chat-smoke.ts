@@ -25,6 +25,23 @@ async function openChat(page: Page, language: 'zh' | 'en' = 'zh') {
   await page.getByRole('button', { name: english ? 'AI Chat' : 'AI 对话', exact: true }).click()
 }
 
+async function checkComposer(page: Page) {
+  const outline = (selector: string) =>
+    page.locator(selector).evaluate((el) => getComputedStyle(el).outlineStyle)
+  await page.locator('.composer textarea').focus()
+  assert.equal(await outline('.composer'), 'solid')
+  assert.equal(await outline('.composer textarea'), 'none')
+  await page.keyboard.press('Tab')
+  await page.locator('.cap-toggle:focus-visible').waitFor()
+  assert.equal(await outline('.composer'), 'none')
+  await page.keyboard.press('Enter')
+  await page.locator('.cap-menu .capabilities button:focus-visible').waitFor()
+  assert.equal(await outline('.composer'), 'none')
+  await page.keyboard.press('Escape')
+  await page.locator('.cap-toggle:focus-visible').waitFor()
+  assert.equal(await page.locator('.cap-menu').count(), 0)
+}
+
 // Render the README from the model-enabled welcome state, using only built-in tools.
 async function checkWelcome(browser: Browser) {
   let modelCalls = 0
@@ -167,9 +184,9 @@ async function main() {
     await page.locator('.locate').click()
     await page.locator('.detail .trace-id').waitFor()
     await click('工具管理')
-    const directory = await page.locator('dialog').innerText()
+    const directory = await page.locator('.matrix').innerText()
     assert.doesNotMatch(directory, /预留工具|Teams|Outlook|Kibana/)
-    await click('关闭')
+    assert.equal(await page.locator('dialog[open]').count(), 0)
     await click('AI 对话')
     await click('新对话')
     await click('确认清除')
@@ -188,6 +205,10 @@ async function main() {
       assert.equal(await page.locator('body').evaluate((el) => el.scrollWidth <= window.innerWidth), true)
       assert.equal(await input.isVisible(), true)
     }
+    await checkComposer(page)
+    await page.emulateMedia({ forcedColors: 'active' })
+    await checkComposer(page)
+    await page.emulateMedia({ forcedColors: 'none' })
     await click('可用能力')
     await page.locator('.cap-menu button').filter({ hasText: '查看最近失败' }).click()
     assert.equal(await input.inputValue(), '/recent_failures')
@@ -210,7 +231,10 @@ async function main() {
     title: '标记项目',
     description: '演练确认步骤。',
     level: 'write',
-    input: z.strictObject({ item: z.enum(['api', 'web']).describe('项目') }),
+    input: z.strictObject({
+      item: z.enum(['api', 'web']).describe('项目'),
+      labels: z.array(z.string()).optional()
+    }),
     carton: { tool: 'test_project', role: 'engineering', label: '项目标记', action: 'mark', stage: 4 },
     confirm: ({ item }) => ['仅修改本次测试的内存计数。', '项目 · ' + item],
     handler() {
@@ -249,6 +273,22 @@ async function main() {
     await page.getByRole('switch', { name: '操作审批', checked: true }).waitFor()
     await page.keyboard.press('Escape')
     await mode.filter({ hasText: '需审批' }).waitFor()
+    await page.locator('.cap-toggle').press('Space')
+    await page.locator('.cap-menu .capabilities button').filter({ hasText: '标记项目' }).press('Enter')
+    await page.locator('.tool-fields select').selectOption('web')
+    const labels = page.locator('.tool-fields input[name=labels]')
+    await labels.fill('[')
+    await click('填入对话')
+    await page.locator('.tool-fields input[aria-invalid=true]:focus').waitFor()
+    assert.equal(
+      await labels.getAttribute('aria-describedby'),
+      await page.locator('.tool-fields [role=alert]').getAttribute('id')
+    )
+    await labels.fill('[]')
+    assert.equal(await labels.getAttribute('aria-invalid'), null)
+    await page.keyboard.press('Escape')
+    await page.locator('.cap-toggle:focus-visible').waitFor()
+    assert.equal(count, 0)
     await page.locator('.chat-catalog button').filter({ hasText: '标记项目' }).click()
     await page.locator('.tool-fields select').selectOption('web')
     await click('填入对话')

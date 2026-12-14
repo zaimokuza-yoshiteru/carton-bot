@@ -15,6 +15,7 @@ import {
   type Role
 } from './core/catalog'
 import { Modal } from './panels'
+import { usePromptFocus } from './focus'
 import { templateEnabled } from './monitor'
 import { locale, messages } from './i18n'
 import zh from './locales/zh/network'
@@ -50,6 +51,7 @@ export default function GroupStudio({ groups, initial, commit, close }: Props) {
   )
   const [message, setMessage] = useState('')
   const [question, setQuestion] = useState<{ text: () => string; action: () => void }>()
+  const prompt = usePromptFocus(!!question)
   const [expanded, setExpanded] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -451,7 +453,9 @@ export default function GroupStudio({ groups, initial, commit, close }: Props) {
         {question ? (
           <>
             <strong>{question.text()}</strong>
-            <button onClick={() => setQuestion(undefined)}>{t('cancel')}</button>
+            <button ref={prompt.cancel} onClick={() => setQuestion(undefined)}>
+              {t('cancel')}
+            </button>
             <button
               className="danger"
               onClick={() => {
@@ -469,7 +473,9 @@ export default function GroupStudio({ groups, initial, commit, close }: Props) {
             ) : (
               <small>{t(templateEnabled ? 'newToolsPlanned' : 'newToolsRegistered')}</small>
             )}
-            <button onClick={leave}>{t('cancel')}</button>
+            <button ref={prompt.trigger} onClick={leave}>
+              {t('cancel')}
+            </button>
             <button className="primary" onClick={finish} disabled={!dirty}>
               <Check />
               {t('saveGroups')}

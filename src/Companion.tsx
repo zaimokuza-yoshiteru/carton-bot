@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import {
   Bell,
   CalendarDays,
@@ -29,14 +29,66 @@ function CustomAvatar({ mode }: { mode: 'waiting' | 'working' | 'idle' }) {
   return file ? <PetVideo file={file} /> : <Grok />
 }
 
+// Both drag targets use the same gesture. Native window dragging would prevent
+// normal button clicks and move the whole transparent margin at screen edges.
+function usePetDrag(centerX?: number) {
+  const press = useRef<{ id: number; x: number; y: number; moved: boolean; gripX?: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const suppressClick = useRef(false)
+  const desktop = window.cartonDesktop!
+
+  function start(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0 || press.current) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const gripX =
+      centerX !== undefined && event.currentTarget.classList.contains('pet-grip')
+        ? Math.round(event.clientX - centerX)
+        : undefined
+    press.current = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false, gripX }
+    suppressClick.current = false
+  }
+  function update(event: PointerEvent, drop: boolean) {
+    const from = press.current
+    if (!from || from.id !== event.pointerId) return
+    if (drop) press.current = null
+    const dx = Math.round(event.screenX - from.x)
+    const dy = Math.round(event.screenY - from.y)
+    if (!from.moved && Math.hypot(dx, dy) < 5) return
+    from.moved = true
+    suppressClick.current = true
+    setDragging(!drop)
+    desktop.movePet({ dx, dy, gripX: from.gripX, phase: drop ? 'drop' : 'move' })
+  }
+  function cancel(event: PointerEvent) {
+    const from = press.current
+    if (from?.id !== event.pointerId) return
+    press.current = null
+    if (!from.moved) return
+    setDragging(false)
+    desktop.movePet({ dx: 0, dy: 0, phase: 'cancel' })
+  }
+  return {
+    dragging,
+    suppressClick,
+    handlers: {
+      onPointerDown: start,
+      onPointerMove: (event: PointerEvent) => update(event, false),
+      onPointerUp: (event: PointerEvent) => update(event, true),
+      onPointerCancel: cancel,
+      onLostPointerCapture: cancel
+    }
+  }
+}
+
 // A forwarded mousemove is also delivered while the transparent window ignores clicks.
 // Re-test a stationary pointer when a bubble expires or the history panel closes.
-function useHitAreas() {
+function useHitAreas(dragging: boolean) {
   const [hover, setHover] = useState(false)
   const point = useRef<[number, number] | null>(null)
+  const active = useRef(false)
   const interactive = useRef(false)
   function hit(element: EventTarget | null) {
-    const next = element instanceof Element && !!element.closest('[data-pet-hit]')
+    const next = active.current || (element instanceof Element && !!element.closest('[data-pet-hit]'))
     if (next !== interactive.current) {
       interactive.current = next
       setHover(next)
@@ -45,7 +97,7 @@ function useHitAreas() {
   }
   useEffect(() => {
     function move(event: MouseEvent) {
-      point.current = [event.clientX, event.clientY]
+      point.current = [event.screenX, event.screenY]
       hit(event.target)
     }
     function leave() {
@@ -60,14 +112,16 @@ function useHitAreas() {
     }
   }, [])
   useLayoutEffect(() => {
-    if (point.current) hit(document.elementFromPoint(...point.current))
+    active.current = dragging
+    const pointer = point.current
+    hit(pointer && document.elementFromPoint(pointer[0] - window.screenX, pointer[1] - window.screenY))
   })
   return hover
 }
 
-function useTuck(state: DesktopState | undefined, expanded: boolean) {
+function useTuck(state: DesktopState | undefined, expanded: boolean, dragging: boolean) {
   const [tucked, setTucked] = useState(false)
-  const hover = useHitAreas()
+  const hover = useHitAreas(dragging)
   const wake = !!state?.bubble && !state.bubble.routine
   const idle = state?.autoHide && state.edge && !expanded && !hover && !wake
   useEffect(() => {
@@ -87,7 +141,8 @@ export function Companion() {
   const close = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<AlertItem | null>()
   const [keyboard, setKeyboard] = useState(false)
-  const tucked = useTuck(state, menu || keyboard || !!preview)
+  const drag = usePetDrag(state?.anchor?.x)
+  const tucked = useTuck(state, menu || keyboard || !!preview, drag.dragging)
   useEffect(() => {
     if (state?.bubble?.template === 'approval' || state?.bubble?.level === 'failure') setPreview(undefined)
   }, [state?.bubble?.id])
@@ -152,6 +207,7 @@ export function Companion() {
   const mode = !state.active ? 'idle' : state.active === state.waiting ? 'waiting' : 'working'
   const active = (mode === 'waiting' ? t.waiting : t.active).replace('{count}', String(state.active))
   const notice = menu || tucked ? undefined : (preview ?? state.bubble)
+  const { x, y } = state.anchor ?? { x: 298, y: 290 }
   const review = notice?.template === 'approval'
   const pending = t.pending.replace('{count}', String(state.pending.length))
   const Tone = review ? ClipboardCheck : notice?.date ? CalendarDays : notice ? icons[notice.level] : Info
@@ -160,13 +216,17 @@ export function Companion() {
       className="pet-root"
       data-dark={state.dark}
       lang={state.language}
+      style={{ '--pet-x': x + 'px', '--pet-y': y + 'px' } as CSSProperties}
       data-edge={state.edge}
+      data-left={x < 180}
+      data-below={y < 176}
+      data-dragging={drag.dragging}
       data-tucked={tucked}
       onFocus={(event) => setKeyboard(event.target.matches(':focus-visible'))}
       onBlur={() => setKeyboard(false)}
     >
       <div className="pet-dock" data-pet-hit>
-        <span className="pet-grip" title={t.move}>
+        <span {...drag.handlers} className="pet-grip" title={t.move}>
           <GripVertical size={17} />
         </span>
         <button
@@ -181,15 +241,17 @@ export function Companion() {
       <button
         type="button"
         className="pet-face"
+        {...drag.handlers}
         data-mode={mode}
         data-pet-hit
         ref={trigger}
-        title={[t.recent, state.active ? active : '', muted].filter(Boolean).join(' · ')}
+        title={[t.recent, t.move, state.active ? active : '', muted].filter(Boolean).join(' · ')}
         aria-label={tucked ? t.reveal : t.recent}
         aria-description={state.pending.length ? pending : undefined}
         aria-expanded={menu}
         aria-controls={menu ? 'pet-menu' : undefined}
-        onClick={() => {
+        onClick={(event) => {
+          if (event.detail > 0 && drag.suppressClick.current) return
           setPreview(undefined)
           setMenu(!menu)
         }}

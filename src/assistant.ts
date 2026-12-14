@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { DiagnosticKey, DiagnosticDetail } from './core/diagnosis'
 import type { Conversation } from '../workspace/contracts'
 import type { AutomationCommand, AutomationSnapshot } from './core/automation'
 import { hasAssistant } from './monitor'
@@ -38,13 +39,14 @@ type Route = 'state' | 'ask' | 'clear' | 'decide' | 'approval' | 'explain'
 export async function automationRequest(command: AutomationCommand): Promise<AutomationSnapshot> {
   return request('automation', command)
 }
-async function request(route: 'automation', data: AutomationCommand): Promise<AutomationSnapshot>
-async function request(route: Route, data?: object): Promise<Conversation>
-async function request(
-  route: Route | 'automation',
-  data: object = {}
-): Promise<Conversation | AutomationSnapshot> {
-  const resp = await fetch('/api/assistant/' + route, {
+export async function diagnosticDetail(event: DiagnosticKey): Promise<DiagnosticDetail | null> {
+  if (!chatLanding) return null
+  const resp = await post('diagnostic', event, 5000)
+  if (!resp.ok) throw Error('DETAIL_UNAVAILABLE')
+  return resp.json()
+}
+function post(route: Route | 'automation' | 'diagnostic', payload: object, timeout: number) {
+  return fetch('/api/assistant/' + route, {
     method: 'POST',
     headers: {
       'X-Carton-Client': 'dashboard',
@@ -52,9 +54,21 @@ async function request(
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + access.token
     },
-    body: JSON.stringify(route === 'automation' ? data : { ...data, sessionId: access.sessionId }),
-    signal: AbortSignal.timeout(route === 'automation' ? 7000 : 50000)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeout)
   })
+}
+async function request(route: 'automation', data: AutomationCommand): Promise<AutomationSnapshot>
+async function request(route: Route, data?: object): Promise<Conversation>
+async function request(
+  route: Route | 'automation',
+  data: object = {}
+): Promise<Conversation | AutomationSnapshot> {
+  const resp = await post(
+    route,
+    route === 'automation' ? data : { ...data, sessionId: access.sessionId },
+    route === 'automation' ? 7000 : 50000
+  )
   if (route === 'automation' && !resp.ok) {
     const problem = await resp.json().catch(() => null)
     throw Error(problem?.code ?? 'AUTOMATION_UNAVAILABLE')

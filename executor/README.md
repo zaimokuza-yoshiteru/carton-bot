@@ -119,9 +119,55 @@ const carton = {
 
 工具代码和凭据提供方拥有宿主进程权限，只加载经过审查的模块。执行器能过滤已知凭据的原值，无法识别编码后的凭据和其他业务隐私。预览、工具摘要和目录元数据本身必须适合展示。每步摘要与流程汇总都会截断超长文本，原始响应和文件由插件自行管理。多步流程按顺序使用 `args(input, results)` 产生参数，`results` 以步骤 ID 索引已脱敏的字符串。可用 `verify(value)` 阻止不符合预期的结果继续流转。
 
-`verify` 和 `wait.until` 必须同步返回布尔值。字符串、Promise 或抛错都会终止流程并返回 `VERIFY_FAILED`。异步查询放入工具的 `handler`。恢复同一读取步骤时，若重建出的参数摘要与此前尝试不一致，执行器会停止，以免继续检查另一个目标。
+`verify` 和 `wait.until` 必须同步返回布尔值。字符串、Promise 或普通异常都会终止流程并返回 `VERIFY_FAILED`。异步查询放入工具的 `handler`。恢复同一读取步骤时，若重建出的参数摘要与此前尝试不一致，执行器会停止，以免继续检查另一个目标。
 
 `close()` 立即请求取消。需要释放临时目录时使用 `await executor.drain()`，它会请求关闭并等候活动调用退出、数据库释放。处理器必须遵守 `ctx.signal`，否则等待可能延长。
+
+## 让用户知道失败原因
+
+在宿主的 `errors` 中登记可安全展示的双语说明。识别出明确的业务失败时，在工具的 `handler` 或流程的同步 `verify`、`wait.until` 中抛出 `ToolError`。下例模拟一次尚未就绪的查询。
+
+```ts
+import { Executor, ToolError, defineTool, type ErrorCatalog } from '@carton-bot/executor'
+import { z } from 'zod'
+
+const errors: ErrorCatalog = {
+  INDEX_NOT_READY: {
+    title: { zh: '索引尚未就绪', en: 'Index not ready' },
+    suggestion: { zh: '先检查索引进度。', en: 'Check indexing progress first.' },
+    retryable: true
+  }
+}
+const lookup = defineTool({
+  name: 'lookup',
+  title: '查询索引',
+  description: '只读示例查询',
+  input: z.strictObject({}),
+  level: 'read',
+  carton: { tool: 'sample', label: '示例', role: 'observe', action: 'lookup', stage: 1 },
+  handler() {
+    throw new ToolError('INDEX_NOT_READY')
+  }
+})
+
+const plugin = { tools: [lookup], errors }
+async function run() {
+  const executor = new Executor(plugin)
+  try {
+    const result = await executor.invoke({ type: 'tool', name: 'lookup', args: {} })
+    console.log(result.status, result.code) // failed INDEX_NOT_READY
+  } finally {
+    await executor.drain()
+  }
+}
+void run()
+```
+
+在源码工作台中，把 `tools` 和 `errors` 加到 `team/index.ts` 的现有配置。宿主和工具从同一份 `../executor` 导入执行器与 `ToolError`。启动时会校验并复制目录，也可提前调用 `validateErrorCatalog(errors)`。错误码以大写字母开头，最多 48 位，只能使用大写字母、数字和下划线。请避开 `TOOL_COMPLETED`、`CONFIRM_REQUIRED` 等系统保留码。标题每种语言最多 80 字，可选建议每种语言最多 240 字。说明需为单行静态文本，避免包含凭据、地址或任务原文。
+
+- 已登记的业务错误会结束流程。执行结果、步骤事件、审计和自动化回执携带同一错误码。执行结果的 `text` 使用目录中的中文说明，宿主可按 `code` 查找英文说明。已完成的写入不会回滚。
+- 直接返回错误码字符串会被当作普通结果。未登记的 `ToolError` 和普通异常按原有规则处理，工具调用通常得到 `TOOL_FAILED`，流程条件得到 `VERIFY_FAILED`。执行器不会转发异常消息、堆栈或额外字段。需要排查原始原因时，用 `ctx.traceId` 关联工具侧的受控记录。
+- `retryable` 只是给用户的重试提示。它不会自动重试、批准写入或覆盖超时。写操作结果不明时，先核实目标系统的状态。
 
 ## 审批与恢复
 

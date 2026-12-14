@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { AlertCenter, deliveryFailure } from '../desktop/alerts'
-import { dock, dueDay, preferences, validTime } from '../desktop/preferences'
+import {
+  dock,
+  dueDay,
+  legacyCenter,
+  petSize,
+  placePet,
+  preferences,
+  validDrag,
+  validTime
+} from '../desktop/preferences'
 import { usageLabel, type AlertItem, type DesktopState } from '../src/core/desktop'
 import type { Notice } from '../src/core/activity'
 
@@ -291,11 +300,85 @@ test('按本地日期判断摘要投递，重启和时钟回拨不会重复，�
   assert.deepEqual(preferences(null).daily, { enabled: false, time: '18:00' })
 })
 
-test('副屏支持负坐标，靠两边吸附，拖到中间不收起，移除屏幕后仍可见', () => {
+test('旧版桌宠窗口使用负坐标和吸附规则，迁移时保持球心', () => {
   const work = { x: -1440, y: -400, width: 1440, height: 900 }
   assert.deepEqual(dock(work, { x: -1425, y: -420 }), { edge: 'left', position: { x: -1440, y: -400 } })
   assert.deepEqual(dock(work, { x: -367, y: 550 }), { edge: 'right', position: { x: -360, y: 148 } })
   assert.equal(dock(work, { x: -865, y: 0 }).edge, null)
   assert.deepEqual(dock({ ...work, x: 0, y: 0 }, { x: -865, y: -20 }).position, { x: 0, y: 0 })
+  assert.deepEqual(legacyCenter(work, { x: -1425, y: -420 }), { x: -1378, y: -110 })
+  assert.deepEqual(legacyCenter(work, { x: -367, y: 550 }), { x: -62, y: 438 })
+  assert.deepEqual(preferences({ centerX: -400, centerY: 0 }).center, { x: -400, y: 0 })
+  assert.equal(preferences({ centerX: 0, centerY: null }).center, undefined)
   assert.equal(preferences({ autoHide: false }).autoHide, false)
+})
+
+test('桌宠自由落点覆盖工作区四角、顶部和中间，变更显示器后仍完整可见', () => {
+  const area = { x: -1440, y: -400, width: 1440, height: 900 }
+  for (const x of [-1378, -1357, -1250, -820, -72, -62]) {
+    for (const y of [-338, -100, 20, 438]) {
+      const { center, origin, anchor } = placePet(area, { x, y })
+      assert.deepEqual(center, { x, y })
+      assert.deepEqual(center, { x: origin.x + anchor.x, y: origin.y + anchor.y })
+      assert.ok(origin.x >= area.x && origin.x + petSize.width <= area.x + area.width)
+      assert.ok(origin.y >= area.y && origin.y + petSize.height <= area.y + area.height)
+      assert.ok(anchor.x >= 62 && anchor.x <= petSize.width - 62)
+      assert.ok(anchor.y === 62 || anchor.y === petSize.height - 62)
+    }
+  }
+  assert.deepEqual(placePet({ ...area, x: 0, y: 0 }, { x: -1200, y: -200 }).center, { x: 62, y: 62 })
+})
+
+test('手柄最外侧与中心均能拖到对侧屏幕边缘，拖球时保持原始位移', () => {
+  const area = { x: -1440, y: -400, width: 1440, height: 900 }
+  for (const grip of [76, 90, 104]) {
+    for (const dragging of [true, false]) {
+      const left = { x: area.x + grip, y: area.y - 36 }
+      const right = { x: area.x + area.width - grip - 1, y: area.y + area.height - 20 }
+      assert.deepEqual(placePet(area, left, false, dragging, -grip).center, { x: -1378, y: -338 })
+      assert.deepEqual(placePet(area, right, false, dragging, grip).center, { x: -62, y: 438 })
+      assert.equal(placePet(area, left, false, dragging).center.x, left.x)
+      assert.equal(placePet(area, right, false, dragging).center.x, right.x)
+      const middle = { x: -700, y: 88 }
+      assert.deepEqual(placePet(area, middle, false, dragging, grip).center, middle)
+    }
+  }
+})
+
+test('小工作区不会将透明窗口延伸到相邻屏幕', () => {
+  const area = { x: -320, y: 50, width: 320, height: 275 }
+  const { origin, width, height, anchor } = placePet(area, { x: -62, y: 263 })
+  assert.deepEqual({ ...origin, width, height }, area)
+  assert.deepEqual(anchor, { x: 258, y: 213 })
+})
+
+test('吸附默认关闭，仅在松手时生效。贴边状态与自动收起分别判断', () => {
+  const area = { x: 0, y: 0, width: 1280, height: 800 }
+  assert.equal(preferences().snap, false)
+  assert.equal(preferences().autoHide, true)
+  assert.equal(preferences({ snap: true, autoHide: false }).snap, true)
+  for (const [x, edge] of [
+    [80, 'left'],
+    [1210, 'right']
+  ] as const) {
+    const point = { x, y: 200 }
+    assert.equal(placePet(area, point).edge, null)
+    assert.deepEqual(placePet(area, point, true, true).center, point)
+    assert.equal(placePet(area, point, true).edge, edge)
+  }
+  assert.equal(placePet(area, { x: 62, y: 200 }).edge, 'left')
+  assert.equal(placePet(area, { x: 85, y: 200 }, true).edge, null)
+})
+
+test('桌宠位移只接受有效手势及有界整数', () => {
+  assert.ok(validDrag({ phase: 'move', dx: -2000, dy: 0 }))
+  assert.ok(validDrag({ phase: 'drop', dx: 12, dy: 30 }))
+  assert.ok(validDrag({ phase: 'drop', dx: 12, dy: 30, gripX: -93 }))
+  for (const gripX of [NaN, 0.2, 121, -180, '90']) {
+    assert.equal(validDrag({ phase: 'move', dx: 1, dy: 2, gripX }), false)
+  }
+  for (const dx of [NaN, Infinity, null, 1.1, 1e12, '12']) {
+    assert.equal(validDrag({ phase: 'move', dx, dy: 10 }), false)
+  }
+  assert.equal(validDrag({ phase: 'other', dx: 0, dy: 0 }), false)
 })

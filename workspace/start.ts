@@ -3,7 +3,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { Executor } from '../executor'
+import { Executor, validateErrorCatalog } from '../executor'
+import { readDetail } from './diagnostics'
+import { archiveExample } from '../examples/archive'
 import { Definitions } from '../executor/definitions'
 import { personalSettings, saveApproval, defaultTeam, type WorkspacePlugin } from './settings'
 import {
@@ -35,6 +37,9 @@ function compose(
   isolatedDemo = false
 ) {
   const settings = personalSettings(home)
+  if (plugin.diagnostics && typeof plugin.diagnostics.getDetail !== 'function')
+    throw Error('诊断适配器缺少 getDetail 方法')
+  const errors = validateErrorCatalog(plugin.errors)
   const builtins = workspaceTools(getMonitor, language)
   const demo =
     isolatedDemo || (options.template ?? templateEnabled(process.env.CARTON_TEMPLATE))
@@ -45,6 +50,7 @@ function compose(
     if (isWorkspaceToolId(carton.tool)) throw Error('工具 ID 为工作台保留 ' + carton.tool)
   const allowed = plugin.levels ?? ['read']
   const executor = {
+    errors,
     levels: allowed.filter((level) => !settings.levels || settings.levels.includes(level)),
     tools: [...builtins.tools, ...additions],
     flows: [...builtins.flows, ...(plugin.flows ?? []), ...(demo?.flows ?? [])],
@@ -66,6 +72,12 @@ function compose(
       ...(demo?.automations ?? [])
     ],
     registry: plugin.registry,
+    history: plugin.history,
+    diagnostics: plugin.diagnostics,
+    noticeLabels: {
+      ...Object.fromEntries(Object.entries(errors).map(([code, item]) => [code, item.title])),
+      ...plugin.noticeLabels
+    },
     selected: selectModel(model, adapter),
     approvalRequired: settings.approvalRequired ?? false
   }
@@ -96,7 +108,7 @@ export async function startDemo(onApproval?: WorkspaceOptions['onApproval']) {
   const cleanup = () => rmSync(home, { recursive: true, force: true, maxRetries: 3 })
   try {
     const app = await launch(
-      { home, port: 0, config: null, template: false, plugin: {}, model: null, onApproval },
+      { home, port: 0, config: null, template: false, plugin: archiveExample(), model: null, onApproval },
       true
     )
     let closing: Promise<void> | undefined
@@ -120,6 +132,9 @@ async function launch(input: WorkspaceOptions, demo: boolean) {
     definitions,
     onApproval,
     registry,
+    history,
+    diagnostics,
+    noticeLabels,
     selected,
     approvalRequired
   } = compose(input, () => monitor, language, demo)
@@ -128,6 +143,7 @@ async function launch(input: WorkspaceOptions, demo: boolean) {
   // Capture the policy at submission, before any asynchronous planning starts.
 
   const policy = {
+    errors: config.errors,
     approvalRequired,
     findRun: (id: string) => automation.handle({ type: 'list' }).runs.find((row) => row.traceId === id),
     dryRun: !!config.dryRun,
@@ -159,11 +175,13 @@ async function launch(input: WorkspaceOptions, demo: boolean) {
   }
   const close = () => (closing ??= shutdown())
   try {
-    return await start({
+    const server = await start({
       home,
       ...options,
       extension: {
         demo,
+        history,
+        errorCatalog: Object.keys(config.errors).length ? config.errors : undefined,
         registry: withChat(executor.registry()),
         teamRegistry: registry,
         attach(service) {
@@ -180,6 +198,7 @@ async function launch(input: WorkspaceOptions, demo: boolean) {
           : undefined,
         handle: (path, input, _service, language) =>
           submitted.run({ approvalRequired: policy.approvalRequired, language }, async () => {
+            if (path === '/api/assistant/diagnostic') return readDetail(monitor, input, diagnostics, language)
             if (path !== '/api/assistant/automation') return assistant.handle(path, input)
             if (input && typeof input === 'object' && 'type' in input && input.type === 'trigger')
               throw new InputError('INVALID_TRIGGER', 403)
@@ -188,6 +207,7 @@ async function launch(input: WorkspaceOptions, demo: boolean) {
         close
       }
     })
+    return { ...server, noticeLabels }
   } catch (error) {
     await close()
     throw error

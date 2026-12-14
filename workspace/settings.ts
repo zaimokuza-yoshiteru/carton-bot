@@ -3,6 +3,8 @@ import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { ExecutorOptions } from '../executor'
+import type { DiagnosticProvider } from './diagnostics'
+import type { HistoryProvider } from '../local/history'
 import { levels } from '../executor/definitions'
 import type { RegistryInput } from '../local/registry'
 import type { Model } from './planner'
@@ -14,9 +16,11 @@ export function defaultTeam(): WorkspacePlugin {
 }
 
 export type WorkspacePlugin = Partial<
-  Pick<ExecutorOptions, 'tools' | 'flows' | 'levels' | 'credentials' | 'dryRun' | 'retentionDays'>
+  Pick<ExecutorOptions, 'tools' | 'flows' | 'levels' | 'credentials' | 'dryRun' | 'retentionDays' | 'errors'>
 > & {
   registry?: RegistryInput
+  history?: HistoryProvider
+  diagnostics?: DiagnosticProvider
   model?: Model | null
   automations?: readonly AutomationDefinition[]
   // Only reviewed, static labels reach banners. Reporters send a code and an optional count.

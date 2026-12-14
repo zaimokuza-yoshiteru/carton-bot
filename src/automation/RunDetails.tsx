@@ -1,5 +1,6 @@
 import { Clock3, ChevronRight, GitBranch, ScrollText, Sparkles } from 'lucide-react'
 import type { AutomationCommand, AutomationRun } from '../core/automation'
+import { describeCode, recordText } from '../records'
 import { actionTitles } from '../core/catalog'
 import { usageLabel } from '../core/desktop'
 import { Badge, waitLabel } from '../panels'
@@ -35,6 +36,7 @@ type Props = {
   demo?: boolean
   target: string
   disabled: boolean
+  history: (id: string) => void
   locate: (id: string) => void
   inspect: (id: string) => void
   change: (command: Extract<AutomationCommand, { type: 'decide' }>) => void
@@ -47,12 +49,14 @@ export function RunDetails({
   target,
   disabled,
   locate,
+  history,
   inspect,
   change,
   explain,
   explainBusy
 }: Props) {
-  const advice = runAdvice(run.code)
+  const definition = describeCode(run.code)
+  const advice = runAdvice(run.code) ?? definition?.suggestion
   const pending = run.pending
   const expired = pending && pending.expiresAt <= Date.now()
   const decide = (decision: 'approved' | 'rejected') =>
@@ -98,6 +102,7 @@ export function RunDetails({
           </>
         )}
       </p>
+      {definition && <strong>{definition.title}</strong>}
       {advice && <p className="run-advice">{advice}</p>}
       {run.path && run.path.length > 1 && (
         <ol className="run-path" aria-label={t('path')}>
@@ -142,6 +147,12 @@ export function RunDetails({
           <button onClick={() => locate(run.taskId!)}>
             <GitBranch />
             {t('trace')}
+          </button>
+        )}
+        {!run.taskId && run.endedAt && (
+          <button onClick={() => history(run.traceId)}>
+            <GitBranch />
+            {recordText('history')}
           </button>
         )}
         <button onClick={() => inspect(run.traceId)}>

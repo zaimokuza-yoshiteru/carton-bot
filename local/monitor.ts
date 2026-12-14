@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { Ledger, validDate } from './ledger'
+import type { History } from './history'
 import { addUsage, parseUsage, type Notice, type Usage, type UsageSummary } from '../src/core/activity'
 import { focusStep } from '../src/core/focus'
+import { traceSummary } from '../src/core/history'
+import zh from '../src/locales/zh/core'
 import type { WaitProgress } from '../executor'
 import type { Status, Task, Trace } from '../src/core/runtime'
 import type { Journal, JournalRow, LogLevel } from './journal'
@@ -153,7 +156,8 @@ export class Monitor {
       template: false,
       registryOrigin: 'empty'
     },
-    private readonly ledger = new Ledger()
+    private readonly ledger = new Ledger(),
+    readonly history?: History
   ) {
     for (const [id, source] of registry.sources) {
       this.health.set(id, { ...source, polls: 0, items: 0, errors: 0, lastSeen: 0, lastPoll: 0, steps: 0 })
@@ -165,7 +169,18 @@ export class Monitor {
     level: LogLevel = 'info',
     extra: Pick<Partial<JournalRow>, 'source' | 'traceId' | 'taskId' | 'polls' | 'items' | 'errors'> = {}
   ) {
-    this.journal.add({ v: 1, kind: 'log', source: 'system', level, time: Date.now(), code, ...extra })
+    const eventId = randomUUID()
+    this.journal.add({
+      v: 1,
+      kind: 'log',
+      eventId,
+      source: 'system',
+      level,
+      time: Date.now(),
+      code,
+      ...extra
+    })
+    return eventId
   }
 
   reject(code: string, now = Date.now()) {
@@ -274,6 +289,14 @@ export class Monitor {
   ) {
     const { status, nodeId } = last(task)
     const outcome = step && !isOpen(status) ? status : undefined
+    // A failed archive must never turn a completed operation into a retry or affect its usage.
+    if (outcome && this.history) {
+      try {
+        this.history.save(task)
+      } catch {
+        this.system('HISTORY_STORE_FAILED', 'warn', { traceId: task.traceId, taskId: task.id })
+      }
+    }
     try {
       const changed =
         (usage || outcome) &&
@@ -408,6 +431,9 @@ export class Monitor {
     task.events.push({
       version: 1,
       eventId: source + ':' + row.eventId,
+      source,
+      code,
+      durationMs,
       sequence: seq,
       taskId: task.id,
       timestamp: time,
@@ -417,7 +443,7 @@ export class Monitor {
       status,
       type: 'external.' + status,
       title: operation.name,
-      summary: [code, source, durationMs === undefined ? '' : durationMs + ' ms'].filter(Boolean).join(' · ')
+      summary: traceSummary(code, source, durationMs)
     })
     if (task.events.length > maxSteps) {
       task.steps.shift()
@@ -470,12 +496,24 @@ export class Monitor {
     for (const task of this.tasks.values()) {
       const event = last(task)
       if (isOpen(event.status) && now - (this.waitActivity.get(event) ?? event.timestamp) > maxAge) {
-        event.status = 'blocked'
-        event.summary = 'TRACE_EXPIRED · 30 分钟未更新'
-        event.title = '轨迹超时'
-        task.revision = ++this.version
-        this.measure(task, event.eventId.split(':')[0], now, undefined, true)
-        this.system('TRACE_EXPIRED', 'warn', { traceId: task.traceId, taskId: task.id })
+        // Expiry is a new local event. Preserve the original checkpoint and its timestamp.
+        const eventId = this.system('TRACE_EXPIRED', 'warn', { traceId: task.traceId, taskId: task.id })
+        this.updateTask(
+          {
+            v: 1,
+            kind: 'step',
+            source: 'system',
+            eventId,
+            traceId: task.traceId,
+            seq: event.sequence + 1,
+            op: event.op,
+            status: 'blocked',
+            code: 'TRACE_EXPIRED'
+          },
+          { ...this.registry.operations.get(event.op)!, name: zh.expired },
+          now
+        )
+        this.measure(task, event.source!, now, undefined, true)
         this.publish(task, { level: 'failure', phase: 'blocked', code: 'TRACE_EXPIRED' })
       }
     }

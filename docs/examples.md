@@ -13,6 +13,8 @@
 | 工单发布演练     | DEMO-42 经历构建、SIT、等待放行、UAT 和模拟回执。                                                      | 约 8 秒后检查轨迹，等待前的步骤仍可见。核对 1,280 tokens、0.25 ACU 和 12.5 Credits。接着练习[定时与事件防重](automation.md#先跑一次演练)。 |
 | 诊断日志示例     | 一个耗时过长的查询最终成功返回。                                                                       | 任务已完成，日志里有 `DEMO_SLOW_LOOKUP` 警告。日志级别和最终状态分别记录。                                                                 |
 
+还可以直接进入「任务历史」，搜索 `DEMO_LOOKUP_TIMEOUT`。点击这条已导入记录右侧的文件图标，查看超时原因、处理建议及两个关联事件。选择「查看轨迹」回放，退出后本机用量保持不变。再运行 Outlook 示例，打开「诊断日志」，点击 `DEMO_ROLLOUT_STALLED` 查看副本数量。两个示例共用[历史和详情插件](../examples/archive.ts)，无需真实账号。
+
 在同一天各跑一次前两条，且没有运行过其他任务时，「用量」应显示一次成功、一次受阻、合计 1,440 tokens 和 0.3 Credits。把同一示例再手动运行一次是新任务。事件模式下重复投递同一个事件 ID 才会复用原记录。
 
 ![Teams 示例的输入、结果、查询路径和日志入口](demo.png)
@@ -32,7 +34,7 @@
 
 1. **先接一条只读任务。** 在 `examples/inquiries.ts` 查看请求如何转换为工单、版本和两项检查。将来源解析和查询实现放在自己的适配器中，返回范围有限的结果。将账号、会话与原始消息的映射留在采集端。
 2. **先看记录，再允许触发。** 参考[注册与上报](integration.md)和[事件字段](events.md)接通心跳、成功、失败和用量。日志仅用固定码、耗时和关联 ID。记录一条日志不会让调度器启动工作。
-3. **按版本复用等待流程。** 参考[发布模板](automation.md#接入真实发布)，先只跟踪已存在的任务。修改目标或条件时递增工具和流程的 `version`，核对计划后再启用。不要将任意查询或目标地址直接交给模型。
+3. **按版本复用等待流程。** 参考[发布模板](automation.md#接入真实发布)，先只跟踪已存在的任务。修改目标或条件时递增工具和流程的 `version`，在重启前核对[跟随代码的规则](automation.md#设置触发方式)。不要将任意查询或目标地址直接交给模型。
 4. **最后验证回执。** 按原始渠道、会话和事件核验收件人。先在测试渠道比对回执，发送状态未知时人工核实。授予写入或发送权限前核对[操作审批](workspace.md#操作审批)设置。示例的模拟回执仅说明本地校验通过。
 
 接入 MCP 时可以按能力选实现。[Microsoft 365 MCP](https://github.com/softeria/ms-365-mcp-server) 可参考邮件和 Teams 工具范围，[Atlassian DC MCP](https://github.com/b1ff/atlassian-dc-mcp/tree/main/packages/jira) 可参考 Jira 查询。[Elastic Agent Builder](https://www.elastic.co/docs/explore-analyze/ai-features/agent-builder/mcp-server) 和 [Kibana MCP](https://github.com/TocharianOU/mcp-server-kibana) 提供不同的日志查询途径。[OpenShift MCP 使用指南](https://github.com/openshift/openshift-mcp-server/blob/main/docs/openshift/user-guide.md) 列出资源读取和容器日志能力。实际工具清单与权限取决于所选版本和环境。Carton Bot 未内置这些服务。

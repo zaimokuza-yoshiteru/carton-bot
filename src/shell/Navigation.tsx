@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import {
   ArrowRight,
   Boxes,
@@ -11,26 +12,41 @@ import {
 } from 'lucide-react'
 import { chatLanding } from '../assistant'
 import { hasAssistant, monitoring } from '../monitor'
-import { messages } from '../i18n'
+import { locale, messages } from '../i18n'
 import zh from '../locales/zh/app'
 import en from '../locales/en/app'
 
 const t = messages(zh, en)
-export type Page = 'workspace' | 'chat' | 'automation' | 'usage'
+export type Page = 'workspace' | 'chat' | 'automation' | 'history' | 'usage' | 'tools'
 type Props = {
   page: Page
-  replay: boolean
   simulation: boolean
   navigate: (page: Page) => void
-  history: () => void
-  directory: () => void
 }
 
-export function Navigation({ page, replay, simulation, navigate, history, directory }: Props) {
-  function link(destination: Page, Icon: LucideIcon) {
-    const active = !replay && page === destination
+export function Navigation({ page, simulation, navigate }: Props) {
+  const language = locale()
+  const current = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const button = current.current
+    const nav = button?.parentElement
+    if (button && nav && nav.scrollWidth > nav.clientWidth)
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [page, language])
+
+  // After keyboard navigation, the next Tab should reach the new page's controls.
+  useLayoutEffect(() => {
+    if (current.current?.matches(':focus-visible'))
+      document.getElementById('page-start')?.focus({ preventScroll: true })
+  }, [page])
+
+  function link(destination: Page, Icon: LucideIcon, disabled = false) {
+    const active = page === destination
     return (
       <button
+        id={'nav-' + destination}
+        ref={active ? current : undefined}
+        disabled={disabled}
         className={active ? 'active' : ''}
         aria-current={active ? 'page' : undefined}
         onClick={() => navigate(destination)}
@@ -45,15 +61,9 @@ export function Navigation({ page, replay, simulation, navigate, history, direct
       {link('workspace', LayoutDashboard)}
       {hasAssistant && link('chat', MessagesSquare)}
       {chatLanding && link('automation', Workflow)}
-      <button disabled={simulation} className={replay ? 'active' : ''} onClick={history}>
-        <History />
-        {t('history')}
-      </button>
+      {link('history', History, simulation)}
       {monitoring && link('usage', ChartNoAxesColumn)}
-      <button onClick={directory}>
-        <Boxes />
-        {t('tools')}
-      </button>
+      {link('tools', Boxes)}
     </nav>
   )
 }

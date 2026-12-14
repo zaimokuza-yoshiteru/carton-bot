@@ -1,5 +1,7 @@
 import type zh from '../zh/desktop'
 export default {
+  snap: 'Snap to screen edges',
+  snapHint: 'Snap to the left or right edge when released nearby.',
   autoHide: 'Tuck away at screen edges',
   autoHideHint: 'Drag to either side. The companion tucks away after 15 seconds. Hover to reveal it.',
   approval: 'Review required',
@@ -20,7 +22,7 @@ export default {
   back: 'Return to workspace',
   quit: 'Quit Carton Bot',
   pet: 'Desktop companion',
-  petHint: 'Hide the workspace and show progress in bubbles above other windows.',
+  petHint: 'Drag the companion anywhere. Click to see recent activity.',
   enabled: 'Task alerts',
   enabledHint: 'Starts, waits, outcomes and messages from connected tools.',
   progress: 'Include steps in system alerts',
