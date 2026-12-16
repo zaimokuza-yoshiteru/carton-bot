@@ -16,11 +16,11 @@ function coordinate(value: unknown): value is number {
 
 export function validDrag(value: unknown): value is PetDrag {
   if (!value || typeof value !== 'object') return false
-  const { dx, dy, phase, gripX } = value as Partial<PetDrag>
+  const { dx, dy, phase } = value as Partial<PetDrag>
   return (
     coordinate(dx) &&
     coordinate(dy) &&
-    (gripX === undefined || (coordinate(gripX) && Math.abs(gripX) <= 120)) &&
+    Object.keys(value).length === 3 &&
     (phase === 'move' || phase === 'drop' || phase === 'cancel')
   )
 }
@@ -86,26 +86,28 @@ export function legacyCenter(area: Area, origin: Position): Position {
   }
 }
 
-// A handle press may start farther from the face than the margin at the edge.
-// Keep 1:1 motion until the dock needs to flip, then taper the offset so the
-// pointer's last reachable pixel places the face flush with that edge.
-function handleCenter(area: Area, x: number, gripX: number) {
-  if (!gripX) return x
-  const pointer = x + gripX
-  const remaining = gripX < 0 ? pointer - area.x : area.x + area.width - 1 - pointer
-  const span = petSize.width / 2 - Math.abs(gripX)
-  const excess = Math.max(0, Math.abs(gripX) - inset + 1)
-  return x + Math.sign(gripX) * Math.round(excess * clamp(1 - remaining / span, 0, 1))
+// Scale the usable range of face centers, so a docked pet stays on the same
+// edge when switching between screens with different sizes or menu bars.
+export function transferCenter(center: Position, from: Area, to: Area): Position {
+  function project(offset: number, before: number, after: number) {
+    const span = before - 2 * inset
+    const fraction = span > 0 ? clamp((offset - inset) / span, 0, 1) : 0.5
+    return inset + Math.round(fraction * Math.max(0, after - 2 * inset))
+  }
+  return {
+    x: to.x + project(center.x - from.x, from.width, to.width),
+    y: to.y + project(center.y - from.y, from.height, to.height)
+  }
 }
 
 // Place the face first. The transparent window reserves room for the menu on the
 // side with more space. Moving the window must never move the chosen face center.
-export function placePet(area: Area, requested?: Position, snap = false, dragging = false, gripX = 0) {
+export function placePet(area: Area, requested?: Position, snap = false, dragging = false) {
   const left = area.x + inset
   const right = area.x + area.width - inset
   const top = area.y + inset
   const bottom = area.y + area.height - inset
-  let x = clamp(handleCenter(area, requested?.x ?? right, gripX), left, right)
+  let x = clamp(requested?.x ?? right, left, right)
   const y = clamp(requested?.y ?? bottom - 12, top, bottom)
   if (snap && !dragging) {
     if (x - left <= 22) x = left

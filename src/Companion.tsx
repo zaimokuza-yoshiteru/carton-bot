@@ -7,7 +7,6 @@ import {
   CircleAlert,
   CircleCheck,
   Gauge,
-  GripVertical,
   History,
   Info,
   LayoutDashboard,
@@ -29,10 +28,9 @@ function CustomAvatar({ mode }: { mode: 'waiting' | 'working' | 'idle' }) {
   return file ? <PetVideo file={file} /> : <Grok />
 }
 
-// Both drag targets use the same gesture. Native window dragging would prevent
-// normal button clicks and move the whole transparent margin at screen edges.
-function usePetDrag(centerX?: number) {
-  const press = useRef<{ id: number; x: number; y: number; moved: boolean; gripX?: number } | null>(null)
+// Keep clicks on the face distinct from dragging the transparent window.
+function usePetDrag() {
+  const press = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
   const [dragging, setDragging] = useState(false)
   const suppressClick = useRef(false)
   const desktop = window.cartonDesktop!
@@ -40,11 +38,7 @@ function usePetDrag(centerX?: number) {
   function start(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0 || press.current) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    const gripX =
-      centerX !== undefined && event.currentTarget.classList.contains('pet-grip')
-        ? Math.round(event.clientX - centerX)
-        : undefined
-    press.current = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false, gripX }
+    press.current = { id: event.pointerId, x: event.screenX, y: event.screenY, moved: false }
     suppressClick.current = false
   }
   function update(event: PointerEvent, drop: boolean) {
@@ -57,7 +51,7 @@ function usePetDrag(centerX?: number) {
     from.moved = true
     suppressClick.current = true
     setDragging(!drop)
-    desktop.movePet({ dx, dy, gripX: from.gripX, phase: drop ? 'drop' : 'move' })
+    desktop.movePet({ dx, dy, phase: drop ? 'drop' : 'move' })
   }
   function cancel(event: PointerEvent) {
     const from = press.current
@@ -141,7 +135,7 @@ export function Companion() {
   const close = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<AlertItem | null>()
   const [keyboard, setKeyboard] = useState(false)
-  const drag = usePetDrag(state?.anchor?.x)
+  const drag = usePetDrag()
   const tucked = useTuck(state, menu || keyboard || !!preview, drag.dragging)
   useEffect(() => {
     if (state?.bubble?.template === 'approval' || state?.bubble?.level === 'failure') setPreview(undefined)
@@ -185,7 +179,6 @@ export function Companion() {
     trigger.current?.focus({ preventScroll: true })
   }
   useEffect(() => {
-    if (menu) close.current?.focus({ preventScroll: true })
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       if (menu) hideMenu()
@@ -194,6 +187,9 @@ export function Companion() {
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   }, [desktop, menu, preview])
+  useEffect(() => {
+    if (menu) close.current?.focus({ preventScroll: true })
+  }, [menu])
   if (!state) return <div className="pet-root" aria-hidden />
   const t = state.language === 'en' ? en : zh
   const clock = (time: number) =>
@@ -225,19 +221,6 @@ export function Companion() {
       onFocus={(event) => setKeyboard(event.target.matches(':focus-visible'))}
       onBlur={() => setKeyboard(false)}
     >
-      <div className="pet-dock" data-pet-hit>
-        <span {...drag.handlers} className="pet-grip" title={t.move}>
-          <GripVertical size={17} />
-        </span>
-        <button
-          className="pet-restore"
-          title={t.restore}
-          aria-label={t.restore}
-          onClick={() => desktop.showWorkspace()}
-        >
-          <LayoutDashboard />
-        </button>
-      </div>
       <button
         type="button"
         className="pet-face"
@@ -316,8 +299,14 @@ export function Companion() {
         <section id="pet-menu" className="pet-popover pet-menu" data-pet-hit aria-label={t.recent}>
           <div className="pet-heading">
             <History size={16} />
-            <strong>{t.recent}</strong>
-            <span>{muted || active}</span>
+            <div>
+              <strong>{t.recent}</strong>
+              <span>{muted || active}</span>
+            </div>
+            <button className="pet-restore" onClick={() => desktop.showWorkspace()}>
+              <LayoutDashboard />
+              {t.restore}
+            </button>
             <button ref={close} onClick={hideMenu} title={t.close} aria-label={t.close}>
               <X />
             </button>

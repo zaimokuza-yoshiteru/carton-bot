@@ -21,8 +21,6 @@ export type PetDrag = {
   dx: number
   dy: number
   phase: 'move' | 'drop' | 'cancel'
-  /** Signed horizontal distance from the face center to the grabbed point on the handle. */
-  gripX?: number
 }
 export type DesktopState = Appearance & {
   pet: boolean

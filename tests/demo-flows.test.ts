@@ -69,13 +69,28 @@ test('并发演练按原会话核对同一版本的日志和副本，回执、�
     rules.map((rule) => rule.id),
     ['demo_teams', 'demo_outlook', 'demo_release', 'demo_log']
   )
-  for (const { guide, demo, schedule } of rules) {
-    assert(demo && guide && schedule.kind === 'manual')
+  for (const { id, guide, demo, schedule } of rules) {
+    assert(demo && guide)
+    assert.equal(schedule.kind, id === 'demo_teams' ? 'event' : 'manual')
     for (const locale of ['zh', 'en'] as const) {
       assert(guide.input[locale].trim())
       assert(guide.expected[locale].trim())
     }
   }
+  // The event route starts closed to every group. Manual runs still use the local fixture.
+  assert.deepEqual(rules[0].collection?.selected, [])
+  assert.throws(
+    () =>
+      service.handle({
+        type: 'trigger',
+        source: 'demo_teams',
+        code: 'MESSAGE_SEEN',
+        eventId: 'sample_17',
+        group: 'ops'
+      }),
+    /GROUP_NOT_ALLOWED/
+  )
+  assert.equal(list().runs.length, 0)
   assert.throws(
     () => service.handle({ type: 'run', id: 'demo_teams', args: { ref: 'mail-23' } }),
     /INVALID_AUTOMATION/

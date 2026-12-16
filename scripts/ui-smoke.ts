@@ -56,6 +56,7 @@ async function checkRoleViews(browser: Browser) {
       )
       assert.match(await page.locator('.trace-id').innerText(), /sample_message/)
       for (const [index, role] of view.roles.entries()) {
+        if (index === 0) await page.locator('.settings-open').click()
         await button(view.tools).click()
         const matrix = page.locator('.matrix')
         const row = matrix.getByRole('group', { name: role, exact: true })
@@ -78,6 +79,7 @@ async function checkRoleViews(browser: Browser) {
     )
     await page.reload()
     await button('Switch to Chinese').waitFor()
+    await page.locator('.settings-open').click()
     await button('Tools').click()
     await page.locator('.matrix .configure').click()
     const feedback = page.locator('.group-list button').filter({ hasText: 'Feedback' })
@@ -92,6 +94,7 @@ async function checkRoleViews(browser: Browser) {
     await button('Save changes').click()
     await page.locator('.studio').waitFor({ state: 'hidden' })
     await page.reload()
+    await page.locator('.settings-open').click()
     await button('Tools').click()
     await page.locator('.matrix').getByRole('group', { name: '消息收发', exact: true }).waitFor()
     assert.deepEqual(errors, [])
@@ -141,6 +144,7 @@ async function main() {
     assert.match((await icon.getAttribute('href')) ?? '', /^data:image\/png;base64,/)
     assert.equal(await page.locator('.tasklist button').count(), 0)
     assert.equal(await page.getByRole('button', { name: '模拟任务' }).count(), 0)
+    await press('设置')
     await press('工具管理')
     await press('项目构建 · 已注册')
     await page.getByText('ci_build.start', { exact: true }).waitFor()
@@ -290,7 +294,7 @@ async function main() {
     assert.equal(await page.locator('.log-table > div').count(), 250)
     const checkScroll = async (container = 'diagnostic-body') => {
       const scrollable = await page
-        .locator('dialog')
+        .locator('.settings-diagnostics')
         .evaluate((dialog) =>
           [dialog, ...dialog.querySelectorAll('*')]
             .filter(
@@ -300,7 +304,9 @@ async function main() {
             .map((el) => el.className)
         )
       assert.deepEqual(scrollable, [container])
-      assert.ok(await page.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth))
+      assert.ok(
+        await page.locator('.settings-diagnostics').evaluate((el) => el.scrollWidth <= el.clientWidth)
+      )
     }
     await checkScroll()
     await page.getByLabel('日志级别').click()

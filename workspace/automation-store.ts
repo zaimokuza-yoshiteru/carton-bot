@@ -35,6 +35,9 @@ export class AutomationStore {
       CREATE TABLE IF NOT EXISTS schedules (
         id TEXT PRIMARY KEY, signature TEXT NOT NULL, schedule TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS group_selections (
+        id TEXT PRIMARY KEY, checksum TEXT NOT NULL, aliases TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS runs (
         traceId TEXT PRIMARY KEY, id TEXT NOT NULL, signature TEXT NOT NULL,
         trigger TEXT NOT NULL, source TEXT NOT NULL, eventId TEXT,
@@ -69,6 +72,22 @@ export class AutomationStore {
   }
   removeSchedule(id: string) {
     this.db.prepare('DELETE FROM schedules WHERE id=?').run(id)
+  }
+  groupSelections() {
+    return this.db.prepare('SELECT id,checksum,aliases FROM group_selections').all() as {
+      id: string
+      checksum: string
+      aliases: string
+    }[]
+  }
+  saveGroups(id: string, checksum: string, aliases: string[]) {
+    if (!aliases.length) return this.removeGroups(id)
+    this.db
+      .prepare('INSERT OR REPLACE INTO group_selections VALUES(?,?,?)')
+      .run(id, checksum, JSON.stringify(aliases))
+  }
+  removeGroups(id: string) {
+    this.db.prepare('DELETE FROM group_selections WHERE id=?').run(id)
   }
   active(id?: string) {
     return (

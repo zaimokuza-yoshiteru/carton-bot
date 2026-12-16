@@ -30,11 +30,11 @@ async function checkSelection(page: Page, selector: string) {
 
 // Navigation buttons fill the bar, but their keyboard marker must not touch the active underline.
 export async function checkMenuFocus(page: Page) {
-  const tools = page.locator('#nav-tools')
-  await page.locator('#nav-usage').click()
+  const history = page.locator('#nav-history')
+  await page.locator('#nav-automation').click()
   await page.keyboard.press('Tab')
-  await page.locator('#nav-tools:focus-visible').waitFor()
-  const marker = await tools.evaluate((el) => {
+  await page.locator('#nav-history:focus-visible').waitFor()
+  const marker = await history.evaluate((el) => {
     const ring = getComputedStyle(el, '::before')
     return {
       outer: getComputedStyle(el).outlineStyle,
@@ -46,8 +46,16 @@ export async function checkMenuFocus(page: Page) {
   assert.equal(marker.line, 'solid')
   assert.ok(marker.gap > 3)
   await page.keyboard.press('Space')
+  await page.locator('#page-start:focus').waitFor()
+  assert.equal(await history.evaluate((el) => getComputedStyle(el, '::before').outlineStyle), 'none')
+  await page.locator('.settings-open').press('Enter')
+  await page.locator('#nav-preferences:focus-visible').waitFor()
+  await page.keyboard.press('Tab')
+  await page.locator('#nav-collection:focus-visible').waitFor()
+  await page.keyboard.press('Tab')
+  await page.locator('#nav-tools:focus-visible').waitFor()
+  await page.keyboard.press('Space')
   await page.locator('.matrix h1:focus').waitFor()
-  assert.equal(await tools.evaluate((el) => getComputedStyle(el, '::before').outlineStyle), 'none')
   await page.keyboard.press('Tab')
   await page.locator('.matrix .configure:focus-visible').waitFor()
 }
@@ -71,6 +79,7 @@ export async function checkInteractionStates(page: Page) {
   assert.equal(paper.outlineWidth, '2px')
   assert.equal(paper.outlineStyle, 'solid')
   await checkSelection(page, '.mapbar .switch button[aria-pressed=true]')
+  await settings.click()
   await button('工具管理').click()
   assert.equal(await page.locator('nav button:focus-visible').count(), 0)
   await checkMenuFocus(page)
@@ -79,11 +88,13 @@ export async function checkInteractionStates(page: Page) {
   const dark = await focusColor()
   assert.notEqual(dark.outlineColor, paper.outlineColor)
   await checkSelection(page, '.mapbar .switch button[aria-pressed=true]')
+  await settings.click()
   await button('工具管理').press('Enter')
   await checkSelection(page, '.matrix-filters [aria-pressed=true]')
   await page.locator('.matrix .cell').first().click()
   await checkSelection(page, '.crew-tabs button[aria-pressed=true]')
   await checkSelection(page, '.tree button[aria-pressed=true]')
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await settings.press('Enter')
   await checkSelection(page, '.diagnostic-views button[aria-pressed=true]')

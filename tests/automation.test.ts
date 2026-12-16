@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
@@ -93,6 +94,107 @@ const write = (handler: () => string, reconcile?: () => string) =>
     handler,
     reconcile
   })
+
+const ops = { id: 'ops', title: { zh: '运维群', en: 'Operations' } }
+const design = { id: 'design', title: { zh: '设计群', en: 'Design' } }
+const scoped = {
+  ...definition,
+  event: definition.event!,
+  defaultSchedule: { kind: 'event' as const },
+  collection: { groups: [ops, design] }
+}
+const choose = { type: 'setGroups', id: definition.id, groups: ['design', 'ops'], expected: [] }
+const beforePoll = { type: 'groups', ...scoped.event }
+
+test('群组别名和双语名称有明确边界，目录不能预选或接受临时目标', (t) => {
+  const maximum = Array.from({ length: 64 }, (_, i) => ({ ...ops, id: 'g' + String(i).padStart(47, '0') }))
+  for (const groups of [
+    [],
+    [ops, ops],
+    [{ ...ops, id: 'external:123' }],
+    [{ ...ops, title: { zh: ' ', en: 'Operations' } }],
+    [{ ...ops, title: { ...ops.title, en: 'Operations\nrestricted' } }],
+    [{ ...ops, title: { ...ops.title, en: 'https://example.invalid' } }],
+    [{ ...ops, title: { ...ops.title, en: 'a'.repeat(81) } }],
+    [...maximum, design]
+  ]) {
+    assert.throws(() => validateAutomations([{ ...scoped, collection: { groups } }]), /采集规则/)
+  }
+  const preselected = { ...scoped.collection, selected: ['ops'] }
+  assert.throws(() => validateAutomations([{ ...scoped, collection: preselected }]), /采集规则/)
+  assert.throws(() => validateAutomations([{ ...scoped, event: undefined }]), /采集规则/)
+
+  const { service } = fixture(t)({ tools: [read(() => 'ok')] }, [
+    { ...scoped, collection: { groups: maximum } }
+  ])
+  const groups = maximum.map((group) => group.id)
+  const selectAll = { ...choose, groups }
+  for (const bad of [
+    choose,
+    { ...choose, groups: [groups[0], groups[0]] },
+    { ...choose, groups: [...groups, 'extra'] },
+    { ...choose, expected: undefined },
+    { ...selectAll, schedule: { kind: 'event' } }
+  ]) {
+    assert.throws(() => service.handle(bad), /INVALID_AUTOMATION/)
+  }
+  const command = { ...selectAll, id: 'g'.repeat(48), expected: groups }
+  assert.ok(Buffer.byteLength(JSON.stringify(command)) <= 8192)
+  const result = service.handle(selectAll)
+  result.rules[0].collection!.selected.length = 0
+  assert.deepEqual(service.groups(beforePoll).groups, groups)
+})
+
+test('刷新目录保留有效选择，移除的别名、撤回的目标和旧版本不能自动恢复', (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  const first = create(options, [scoped])
+  first.service.handle(choose)
+  assert.deepEqual(first.service.groups(beforePoll).groups, ['ops', 'design'])
+  first.close()
+  const renamed = { ...ops, title: { zh: '值守群', en: 'On call' } }
+  const next = create(options, [{ ...scoped, collection: { groups: [renamed] } }])
+  assert.deepEqual(next.service.groups(beforePoll).groups, ['ops'])
+  next.close()
+  const restored = create(options, [scoped])
+  assert.deepEqual(restored.service.groups(beforePoll).groups, ['ops'])
+  restored.close()
+  for (const changed of [
+    { ...scoped, version: 'v2' },
+    { ...scoped, event: { ...scoped.event, code: 'DIFFERENT' } },
+    { ...scoped, event: { ...scoped.event, source: 'other' } },
+    { ...scoped, name: 'unavailable' }
+  ]) {
+    const revised = create(options, [changed])
+    assert.deepEqual(revised.service.groups({ type: 'groups', ...changed.event }).groups, [])
+    revised.close()
+    const rollback = create(options, [scoped])
+    assert.deepEqual(rollback.service.groups(beforePoll).groups, [])
+    rollback.service.handle(choose)
+    rollback.close()
+  }
+})
+
+test('损坏或被替换的群组选择不会放行，清空不影响原有触发计划', (t) => {
+  const create = fixture(t)
+  const options = { tools: [read(() => 'ok')] }
+  for (const aliases of ['[', '["design"]']) {
+    const first = create(options, [scoped])
+    first.service.handle({ ...choose, groups: ['ops'] })
+    first.close()
+    const db = new DatabaseSync(join(first.home, 'automation.sqlite'))
+    try {
+      db.prepare('UPDATE group_selections SET aliases=?').run(aliases)
+    } finally {
+      db.close()
+    }
+    const next = create(options, [scoped])
+    assert.deepEqual(next.service.groups(beforePoll).groups, [])
+    assert.equal(next.service.handle(list).rules[0].schedule.kind, 'event')
+    assert.throws(() => next.service.handle({ ...trigger, group: 'design' }), /GROUP_NOT_ALLOWED/)
+    next.close()
+  }
+})
 
 test('代码默认值与页面共用时间、事件来源和专用规则限制，恢复命令不能自带计划', (t) => {
   const daily = { kind: 'daily', time: '09:30' } as const

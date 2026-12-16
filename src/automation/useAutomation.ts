@@ -54,7 +54,13 @@ export function useAutomation() {
       return true
     } catch (error) {
       const code = error instanceof Error ? error.message : ''
-      fail(code === 'AUTOMATION_BUSY' ? 'busy' : code === 'CONFIRM_INVALID' ? 'change' : 'noRepeat')
+      fail(
+        code === 'AUTOMATION_BUSY'
+          ? 'busy'
+          : code === 'CONFIRM_INVALID' || code === 'GROUPS_CHANGED'
+            ? 'change'
+            : 'noRepeat'
+      )
     } finally {
       mutating.current = false
       busy(false)

@@ -499,25 +499,6 @@
   background: var(--field-selected);
   color: var(--ink);
 }
-@media (max-width: 480px) {
-  .app.monitoring header:has(nav button:nth-child(6)) {
-    height: auto;
-  }
-  .monitoring header nav:has(button:nth-child(6)) {
-    display: grid;
-    height: auto;
-    padding-top: 6px;
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .monitoring header nav:has(button:nth-child(6)) button {
-    min-height: 36px;
-  }
-  .monitoring header nav:has(button:nth-child(6)) svg {
-    display: block;
-    width: 14px;
-  }
-}
-
 .demo-banner {
   display: flex;
   gap: 10px;

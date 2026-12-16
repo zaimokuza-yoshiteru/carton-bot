@@ -9,9 +9,11 @@ import type {
   AutomationRule,
   AutomationRun,
   AutomationSchedule,
-  AutomationSnapshot
+  AutomationSnapshot,
+  CollectionGroup
 } from '../src/core/automation'
 import type { ApprovalNotice } from './assistant'
+import { collection, groupId, groupList, restoreGroups, setGroups } from './automation-groups'
 import { AutomationStore, type RunRow, type Schedule } from './automation-store'
 
 export type AutomationOrigin = Readonly<{
@@ -27,6 +29,8 @@ export type AutomationDefinition = Pick<
 > & {
   type: 'tool' | 'flow'
   name: string
+  /** Optional event allowlist. No group is selected until the owner opts in. */
+  collection?: { groups: readonly CollectionGroup[] }
   /** Applied on startup until the user saves a personal schedule or stops the rule. */
   defaultSchedule?: AutomationSchedule
   /** Bump to invalidate personal schedules and pending recovery after any semantic change. */
@@ -43,7 +47,12 @@ type Options = {
   definitions: readonly AutomationDefinition[]
   onApproval?: (notice: ApprovalNotice) => void
 }
-type Rule = { definition: AutomationDefinition; signature: string; settings: Schedule }
+type Rule = {
+  definition: AutomationDefinition
+  signature: string
+  settings: Schedule
+  collection?: AutomationRule['collection']
+}
 const check: AutomationDefinition = {
   id: 'workspace_check',
   type: 'flow',
@@ -59,6 +68,7 @@ const text = z.string().max(240).trim().min(1)
 const label = z.strictObject({ zh: text, en: text })
 const guide = z.strictObject({ input: label, expected: label })
 const event = z.strictObject({ source: id, code: z.string().regex(/^[A-Z][A-Z0-9_]{0,47}$/) })
+const groupRequest = event.extend({ type: z.literal('groups') })
 const schedule = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('manual') }),
   z.strictObject({ kind: z.literal('interval'), minutes: z.int().min(1).max(1440) }),
@@ -79,6 +89,7 @@ const storedSchedule = z
 const command = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('list') }),
   z.strictObject({ type: z.literal('configure'), id, schedule }),
+  z.strictObject({ type: z.literal('setGroups'), id, groups: groupList, expected: groupList }),
   z.strictObject({ type: z.literal('resetSchedule'), id }),
   z.strictObject({ type: z.literal('run'), id }),
   z.strictObject({
@@ -90,6 +101,7 @@ const command = z.discriminatedUnion('type', [
   z.strictObject({
     ...event.shape,
     type: z.literal('trigger'),
+    group: groupId.optional(),
     eventId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
   })
 ])
@@ -147,6 +159,8 @@ export function validateAutomations(definitions: readonly AutomationDefinition[]
         throw Error('自动化事件来源与事件码组合无效或重复')
       routes.add(route)
     }
+    if (def.collection !== undefined && (!def.event || !collection.safeParse(def.collection).success))
+      throw Error('采集规则需要事件、唯一的群组别名和中英文名称')
     if (
       def.defaultSchedule !== undefined &&
       (!schedule.safeParse(def.defaultSchedule).success || !allowsSchedule(def, def.defaultSchedule))
@@ -166,13 +180,18 @@ export class AutomationService {
     validateAutomations(options.definitions)
     this.db = new AutomationStore(join(options.home, 'automation.sqlite'))
     try {
-      for (const definition of [check, ...options.definitions]) {
+      for (const declared of [check, ...options.definitions]) {
+        const definition = { ...declared, event: declared.event && { ...declared.event } }
         const target = options.executor.targetSignature(definition.type, definition.name)
         if (!target) continue
         const signature = digest([ruleSignature(definition), target])
         const settings = this.restoreSchedule(definition, signature)
-        this.rules.set(definition.id, { definition, signature, settings })
+        const rule: Rule = { definition, signature, settings }
+        if (definition.collection)
+          rule.collection = { ...collection.parse(definition.collection), selected: [] }
+        this.rules.set(definition.id, rule)
       }
+      restoreGroups(this.db, this.rules)
       this.db.prune()
       this.recover()
     } catch (error) {
@@ -412,14 +431,15 @@ export class AutomationService {
   private snapshot(receipt?: AutomationSnapshot['receipt']): AutomationSnapshot {
     const active = this.db.active()
     return {
-      rules: Array.from(this.rules.values(), ({ definition: d, settings }) => ({
+      rules: Array.from(this.rules.values(), ({ definition: d, settings, collection }) => ({
         id: d.id,
         title: d.title,
         description: d.description,
         demo: d.demo,
         guide: d.guide,
         eventOnly: d.eventOnly,
-        event: d.event,
+        event: d.event && { ...d.event },
+        collection: collection && structuredClone(collection),
         ...settings,
         defaultSchedule: d.defaultSchedule,
         followsDefault: d.defaultSchedule && !!settings.followsDefault,
@@ -428,6 +448,20 @@ export class AutomationService {
       runs: [...active.reverse(), ...this.db.history()].map((row) => this.view(row)),
       receipt
     }
+  }
+  private eventRule(source: string, code: string) {
+    return [...this.rules.values()].find(
+      ({ definition: d, settings: s }) =>
+        s.schedule.kind === 'event' && d.event?.source === source && d.event.code === code
+    )
+  }
+  /** Collectors may request active aliases before reading, never labels or other rules. */
+  groups(value: unknown) {
+    if (this.closed) throw new InputError('AUTOMATION_CLOSED', 503)
+    const request = groupRequest.safeParse(value)
+    if (!request.success) throw new InputError('INVALID_TRIGGER')
+    const { source, code } = request.data
+    return { groups: this.eventRule(source, code)?.collection?.selected.slice() ?? [] }
   }
   handle(value: unknown): AutomationSnapshot {
     if (this.closed) throw new InputError('AUTOMATION_CLOSED', 503)
@@ -446,18 +480,23 @@ export class AutomationService {
       return this.snapshot()
     }
     if (input.type === 'trigger') {
-      const existing = this.db.existing(digest([input.source, input.code, input.eventId]))
-      const rule = [...this.rules.values()].find(
-        ({ definition: d, settings: s }) =>
-          s.schedule.kind === 'event' && d.event?.source === input.source && d.event.code === input.code
-      )
+      const rule = this.eventRule(input.source, input.code)
       if (!rule) throw new InputError('TRIGGER_DISABLED', 403)
+      // Selection may change between polling and delivery, including a retry.
+      const allowed =
+        input.group === undefined ? !rule.collection : rule.collection?.selected.includes(input.group)
+      if (!allowed) throw new InputError('GROUP_NOT_ALLOWED', 403)
+      const existing = this.db.existing(digest([input.source, input.code, input.eventId]))
       const row = existing ?? this.launch(rule, 'event', input.eventId)
       const { traceId, status, code } = this.view(row)
       return this.snapshot({ traceId, status, code, duplicate: !!existing })
     }
     const rule = this.rules.get(input.id)
     if (!rule) throw new InputError('UNKNOWN_AUTOMATION', 404)
+    if (input.type === 'setGroups') {
+      setGroups(this.db, rule, input)
+      return this.snapshot()
+    }
     if (input.type === 'run') {
       if (rule.definition.eventOnly) throw new InputError('EVENT_REQUIRED', 403)
       const row = this.launch(rule, 'manual')

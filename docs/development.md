@@ -58,6 +58,7 @@ npm test
 - 先用鼠标选中一项，再移入、按下和移开。选中、危险操作和开关的颜色应保持可辨。按钮用 `background-color` 设置底色，公共规则用 `background-image` 叠加反馈。检查 `disabled` 和 `aria-disabled` 两种状态。后者仍需在事件处理函数里阻止执行。
 - 用 Tab 和 Shift+Tab 依次检查按钮、折叠标题、搜索框和滚动区域。每次只显示一处清晰的焦点标记，贴边控件使用内侧轮廓。工作网络的焦点描边随形状显示，缩放时保持线宽。切换中英文、浅深色及系统高对比度后复测。
 - 主导航入口统一切换页面，用 `aria-current="page"` 标记当前项。检查 Tab 提示与下划线之间留有空隙，按 Enter 或空格切页后焦点到达新页面的标题或主区域。[列表页与报表](../src/shell/ActivityPage.tsx)共享标题、辅助说明和页面操作区。详情和编辑使用局部弹层。
+- 设置包含通用与诊断、采集规则、工具管理、用量。只在授权工作台展示采集规则。用[采集演练](../scripts/collection-smoke.ts)验证取消编辑、群组筛选、并发冲突、停用与流程跳转。工作台没有直接访问消息服务的权限，读取前筛选由接入方负责。
 - 从「任务历史」用 Enter 打开详情，切换关联事件，再按 Esc 返回列表。阅读标题可以使用 `tabIndex={-1}` 和 `data-focus-anchor` 接收程序焦点。可操作元素保留 `:focus-visible`。关闭弹层后，键盘应能从刚才的按钮继续操作。内联确认优先聚焦取消按钮。
 - 构建后运行 `npm run test:ui`。浏览器回归按实际计算样式和焦点位置断言，入口包括[交互状态](../scripts/interaction-smoke.ts)、[网络](../scripts/network-smoke.ts)、[对话](../scripts/chat-smoke.ts)和[历史详情](../scripts/records-smoke.ts)。
 

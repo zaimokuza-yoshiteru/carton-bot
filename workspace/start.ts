@@ -191,8 +191,10 @@ async function launch(input: WorkspaceOptions, demo: boolean) {
         },
         trigger: definitions.some((def) => def.event)
           ? (input) => {
-              if (!input || typeof input !== 'object' || !('type' in input) || input.type !== 'trigger')
+              if (!input || typeof input !== 'object' || !('type' in input))
                 throw new InputError('INVALID_TRIGGER')
+              if (input.type === 'groups') return automation.groups(input)
+              if (input.type !== 'trigger') throw new InputError('INVALID_TRIGGER')
               return automation.handle(input).receipt
             }
           : undefined,
@@ -200,7 +202,12 @@ async function launch(input: WorkspaceOptions, demo: boolean) {
           submitted.run({ approvalRequired: policy.approvalRequired, language }, async () => {
             if (path === '/api/assistant/diagnostic') return readDetail(monitor, input, diagnostics, language)
             if (path !== '/api/assistant/automation') return assistant.handle(path, input)
-            if (input && typeof input === 'object' && 'type' in input && input.type === 'trigger')
+            if (
+              input &&
+              typeof input === 'object' &&
+              'type' in input &&
+              (input.type === 'trigger' || input.type === 'groups')
+            )
               throw new InputError('INVALID_TRIGGER', 403)
             return automation.handle(input)
           }),

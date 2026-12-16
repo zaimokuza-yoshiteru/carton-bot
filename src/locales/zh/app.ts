@@ -3,7 +3,7 @@ export default {
   demoSteps: '第一次体验',
   demoPick: '在自动化里选择示例，先看模拟输入，再运行。',
   demoTrace: '点击「查看轨迹」，沿着工作网络找到每一步。',
-  demoInspect: '回到运行记录查日志，在「用量」核对消耗。',
+  demoInspect: '回到运行记录查日志，在「设置 → 用量」核对消耗。',
   demoChoose: '选择示例',
 
   preview: '独立演练',
@@ -17,7 +17,11 @@ export default {
   history: '任务历史',
   tools: '工具管理',
   settings: '设置',
-  settingsHint: '设置与诊断日志',
+  preferences: '通用与诊断',
+  collection: '采集规则',
+  close: '关闭',
+  back: '返回先前的页面 (Esc)',
+  settingsHint: '设置、采集规则、工具与用量',
   toggleLang: '切换到英文',
   dark: '深色模式',
   light: '浅色模式',
@@ -67,5 +71,5 @@ export default {
   groups: '分组与工具',
   startup: '工作台初始化失败，请检查本机服务和注册表。',
   retry: '重试',
-  languageConflict: '切换语言后会出现重名，请先在工具管理中调整自定义名称。'
+  languageConflict: '切换语言后会出现重名，请先在「设置 → 工具管理」调整自定义名称。'
 }

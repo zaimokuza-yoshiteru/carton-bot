@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Languages,
@@ -35,7 +35,7 @@ import { Settings } from './Diagnostics'
 import GroupStudio from './GroupStudio'
 import Network from './Network'
 import { Feed, useRevealSelected } from './shell/Feed'
-import { Navigation, DemoBanner, type Page } from './shell/Navigation'
+import { Navigation, DemoBanner, SettingsNavigation, inSettings, type Page } from './shell/Navigation'
 import { Logo } from './icons'
 import { History } from './History'
 import { DiagnosticDrawer, type Inspection } from './DiagnosticDrawer'
@@ -66,6 +66,8 @@ import { Automation } from './Automation'
 import { UsagePage } from './UsagePage'
 import './activity.css'
 import './records.css'
+import { CollectionRules } from './automation/CollectionRules'
+import './settings.css'
 import './interactions.css'
 
 const t = messages(zh, en)
@@ -89,6 +91,11 @@ function App({ initial }: { initial: State }) {
     }
   })
   const [page, setPage] = useState<Page>('workspace')
+  const settings = inSettings(page)
+  const previous = useRef<Page>('workspace')
+  useEffect(() => {
+    if (!settings) previous.current = page
+  }, [page, settings])
   const chat = page === 'chat'
   const [selectedRule, selectRule] = useState('')
   const [draft, setDraft] = useState('')
@@ -179,7 +186,9 @@ function App({ initial }: { initial: State }) {
     }
   }, [])
   const [panel, setPanel] = useState<Panel>()
-  const conversation = useConversation(chat || page === 'automation' || panel === 'settings' || !!inspection)
+  const conversation = useConversation(
+    chat || page === 'automation' || page === 'preferences' || panel === 'settings' || !!inspection
+  )
   const [node, setNode] = useState('')
   const [replay, setReplay] = useState<Replay>()
   const [lost, setLost] = useState(false)
@@ -191,6 +200,28 @@ function App({ initial }: { initial: State }) {
     setReplay(undefined)
     setReviewId('')
   }
+  function closeSettings() {
+    navigate(demo && previous.current === 'history' ? 'workspace' : previous.current)
+    document.querySelector<HTMLButtonElement>('.settings-open')?.focus({ preventScroll: true })
+  }
+  useEffect(() => {
+    if (!settings) return
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector('dialog[open]') ||
+        (CSS.supports('selector(select:open)') && document.querySelector('select:open'))
+      )
+        return
+      if (event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value)
+        return
+      closeSettings()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [settings, demo])
   function play(original: Task) {
     navigate('workspace')
     setReplay({ original, index: 0, playing: original.events.length > 1 })
@@ -363,12 +394,16 @@ function App({ initial }: { initial: State }) {
             className="square settings-open"
             aria-label={t('settings')}
             title={t('settingsHint')}
-            onClick={() => inspectLogs()}
+            aria-pressed={settings}
+            onClick={() => (settings ? closeSettings() : navigate('preferences'))}
           >
             <Settings2 />
+            <span>{t('settings')}</span>
           </button>
         </div>
       </header>
+      {settings && <SettingsNavigation page={page} navigate={navigate} close={closeSettings} />}
+
       {isolatedDemo && chatLanding && page === 'workspace' && !replay && (
         <DemoBanner open={() => navigate('automation')} />
       )}
@@ -426,6 +461,10 @@ function App({ initial }: { initial: State }) {
         <Automation
           selected={selectedRule}
           select={selectRule}
+          manageGroups={(id) => {
+            selectRule(id)
+            navigate('collection')
+          }}
           session={conversation}
           reviewId={reviewId}
           inspect={inspectLogs}
@@ -440,6 +479,30 @@ function App({ initial }: { initial: State }) {
           setQuery={setScope}
           inspect={inspectTask}
           replay={(original) => play(source.tasks.find((task) => task.id === original.id) ?? original)}
+        />
+      ) : page === 'preferences' ? (
+        <div
+          role="main"
+          className="settings-diagnostics"
+          id="page-start"
+          tabIndex={-1}
+          data-focus-anchor
+          aria-labelledby="nav-preferences"
+        >
+          <Settings
+            inspect={inspect}
+            inspectTask={inspectTask}
+            traceId=""
+            session={chatLanding ? conversation : undefined}
+          />
+        </div>
+      ) : page === 'collection' ? (
+        <CollectionRules
+          selected={selectedRule}
+          viewFlow={(id) => {
+            selectRule(id)
+            navigate('automation')
+          }}
         />
       ) : page === 'tools' ? (
         <ToolMatrix tasks={tasks} select={open} configure={(initial) => setEditor({ initial })} />

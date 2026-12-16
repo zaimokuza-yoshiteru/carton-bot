@@ -11,22 +11,26 @@ export type AutomationTrigger = {
   source: string
   code: string
   eventId: string
+  group?: string
 }
 
 export type AutomationCommand =
   | { type: 'list' }
   | { type: 'run'; id: string }
   | { type: 'configure'; id: string; schedule: AutomationSchedule }
+  | { type: 'setGroups'; id: string; groups: string[]; expected: string[] }
   | { type: 'resetSchedule'; id: string }
   | { type: 'decide'; traceId: string; approvalId: string; decision: 'approved' | 'rejected' }
   | AutomationTrigger
 
 type Label = { zh: string; en: string }
+export type CollectionGroup = { id: string; title: Label }
 export type AutomationRule = {
   id: string
   title: Label
   description: Label
   event?: { source: string; code: string }
+  collection?: { groups: readonly CollectionGroup[]; selected: string[] }
   demo?: boolean
   guide?: { input: Label; expected: Label }
   needsReview?: boolean

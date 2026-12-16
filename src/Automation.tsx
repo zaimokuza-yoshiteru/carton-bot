@@ -5,6 +5,7 @@ import type { ChatSession } from './assistant'
 import type { AutomationRule, AutomationRun } from './core/automation'
 import { Modal } from './panels'
 import { isolatedDemo } from './monitor'
+import { CollectionSummary } from './automation/CollectionRules'
 import { RulePicker } from './automation/RulePicker'
 import { TriggerSummary, EditTrigger } from './automation/TriggerForm'
 import { RunDetails } from './automation/RunDetails'
@@ -17,6 +18,7 @@ const t = messages(zh, en)
 type Props = {
   selected: string
   select: (id: string) => void
+  manageGroups: (id: string) => void
   session: ChatSession
   reviewId: string
   inspect: (id: string) => void
@@ -31,6 +33,7 @@ type Dialog =
 export function Automation({
   selected,
   select,
+  manageGroups,
   session,
   reviewId,
   inspect,
@@ -138,6 +141,7 @@ export function Automation({
                   void change({ type: 'configure', id: rule.id, schedule: { kind: 'manual' } })
                 }
               />
+              {rule.collection && <CollectionSummary rule={rule} manage={() => manageGroups(rule.id)} />}
             </section>
             <section className="activity-card">
               <h3>

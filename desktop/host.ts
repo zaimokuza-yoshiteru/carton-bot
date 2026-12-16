@@ -6,6 +6,7 @@ import {
   nativeImage,
   Notification,
   screen,
+  systemPreferences,
   Tray,
   type IpcMainEvent,
   type IpcMainInvokeEvent
@@ -26,6 +27,7 @@ import {
   petSize,
   placePet,
   preferences,
+  transferCenter,
   validDrag,
   validTime,
   type Position
@@ -198,13 +200,10 @@ export function desktopHost(
   let preview: PetDrag | undefined
   function locate(gesture?: PetDrag) {
     const dragging = gesture?.phase === 'move'
-    const gripX = gesture?.gripX ?? 0
     const requested =
       position && gesture ? { x: position.x + gesture.dx, y: position.y + gesture.dy } : position
-    const display = requested
-      ? screen.getDisplayNearestPoint({ x: requested.x + gripX, y: requested.y })
-      : screen.getPrimaryDisplay()
-    const target = placePet(display.workArea, requested, status.snap, dragging, gripX)
+    const display = requested ? screen.getDisplayNearestPoint(requested) : screen.getPrimaryDisplay()
+    const target = placePet(display.workArea, requested, status.snap, dragging)
     status.edge = target.edge
     status.anchor = target.anchor
     if (!dragging) position = target.center
@@ -233,6 +232,17 @@ export function desktopHost(
     // Re-evaluate an in-flight preview without rebasing its total pointer delta.
     move(preview)
   }
+  // macOS announces a Space change without a target display. Sample the cursor
+  // only on that edge. An active drag always owns the pet's destination.
+  function followSpace() {
+    if (closed || loading || !pet || pet.isDestroyed() || !position || preview) return
+    const from = screen.getDisplayNearestPoint(position)
+    const to = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    if (from.id === to.id) return
+    position = transferCenter(position, from.workArea, to.workArea)
+    move()
+  }
+  screen.on('display-added', clamp)
   screen.on('display-removed', clamp)
   screen.on('display-metrics-changed', clamp)
   function showWorkspace(taskId?: string) {
@@ -278,6 +288,9 @@ export function desktopHost(
     try {
       const next = new BrowserWindow({
         ...locate(),
+        // A non-activating panel can join full-screen Spaces without changing
+        // the application type or bringing the hidden dashboard to the front.
+        ...(process.platform === 'darwin' ? { type: 'panel', acceptFirstMouse: true } : {}),
         useContentSize: true,
         title: 'Carton Bot',
         show: false,
@@ -302,8 +315,14 @@ export function desktopHost(
       pet = next
       secureWindow(next)
       next.setAlwaysOnTop(true, 'floating')
-      if (process.platform === 'darwin')
+      if (process.platform === 'darwin') {
         next.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+        const subscription = systemPreferences.subscribeWorkspaceNotification(
+          'NSWorkspaceActiveSpaceDidChangeNotification',
+          followSpace
+        )
+        next.once('closed', () => systemPreferences.unsubscribeWorkspaceNotification(subscription))
+      }
       if (process.platform !== 'linux') next.setIgnoreMouseEvents(true, { forward: true })
       const restore = () => {
         if (pet === next && !closed) showWorkspace()
@@ -461,6 +480,7 @@ export function desktopHost(
     },
     close() {
       closed = true
+      screen.off('display-added', clamp)
       screen.off('display-removed', clamp)
       screen.off('display-metrics-changed', clamp)
       clearInterval(reportTimer)

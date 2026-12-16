@@ -57,11 +57,81 @@ async function fixture(t: TestContext, plugin?: WorkspacePlugin) {
       )
     },
     reporter: () => createReporter('executor', target()),
+    client,
     send: (eventId = event.eventId) => client().send(event.code, eventId),
     token,
     post
   }
 }
+
+test('群组选择仅由授权页面修改，采集前只返回别名，投递与重试都复核允许范围', async (t) => {
+  const title = { zh: '事件巡检', en: 'Event check' }
+  const rule = {
+    id: 'message_check',
+    type: 'flow' as const,
+    name: 'workspace_check',
+    title,
+    description: title,
+    event: { source: event.source, code: event.code },
+    defaultSchedule: { kind: 'event' as const },
+    collection: {
+      groups: [
+        { id: 'ops_team', title: { zh: '运维群', en: 'Operations' } },
+        { id: 'design_team', title: { zh: '设计群', en: 'Design' } }
+      ]
+    }
+  }
+  const second = { ...rule, id: 'another_check', event: { ...rule.event, code: 'OTHER' } }
+  const app = await fixture(t, { automations: [rule, second] })
+  const request = { type: 'groups', ...rule.event }
+  const select = { type: 'setGroups', id: rule.id, expected: [], groups: ['ops_team'] }
+  const client = app.client()
+  assert.deepEqual(await client.groups(event.code), [])
+  assert.equal((await app.post(request, { Authorization: 'Bearer ' + app.token('ingest') })).status, 401)
+  assert.equal((await app.post(request, { Origin: app.url })).status, 403)
+  assert.equal((await app.post({ ...request, args: {} })).status, 400)
+  assert.equal((await app.command(request)).status, 403)
+  assert.equal((await app.post(select)).status, 400)
+  assert.equal(
+    (await app.post(select, { Origin: app.url, 'X-Carton-Client': 'dashboard' }, dashboard)).status,
+    401
+  )
+  await assert.rejects(client.send(event.code, event.eventId, 'ops_team'), /GROUP_NOT_ALLOWED/)
+  assert.equal((await app.command(select)).status, 200)
+  assert.deepEqual(await (await app.post(request)).json(), { groups: ['ops_team'] })
+  assert.deepEqual(await client.groups(event.code), ['ops_team'])
+  assert.deepEqual(await client.groups('OTHER'), [])
+  assert.deepEqual(await client.groups('UNKNOWN'), [])
+  const stale = await app.command({ ...select, groups: ['design_team'] })
+  assert.equal(stale.status, 409)
+  assert.deepEqual(await stale.json(), { code: 'GROUPS_CHANGED' })
+  await assert.rejects(app.send(), /GROUP_NOT_ALLOWED/)
+  await assert.rejects(client.send(event.code, event.eventId, 'design_team'), /GROUP_NOT_ALLOWED/)
+  await assert.rejects(client.send(event.code, event.eventId, 'invalid alias'), /GROUP_NOT_ALLOWED/)
+  await assert.rejects(client.send('OTHER', event.eventId, 'ops_team'), /GROUP_NOT_ALLOWED/)
+  assert.equal((await app.post({ ...event, group: 'ops_team', text: 'sample' })).status, 400)
+  assert.equal(app.monitor.tasks.size, 0)
+  const first = await client.send(event.code, event.eventId, 'ops_team')
+  assert.equal(first.duplicate, false)
+  await t.waitFor(() =>
+    assert.equal(app.monitor.tasks.get(first.traceId)?.events.at(-1)?.status, 'completed')
+  )
+  assert.equal((await client.send(event.code, event.eventId, 'ops_team')).duplicate, true)
+  const clear = { ...select, expected: ['ops_team'], groups: [] }
+  assert.equal((await app.command(clear)).status, 200)
+  assert.deepEqual(await client.groups(event.code), [])
+  await assert.rejects(client.send(event.code, event.eventId, 'ops_team'), /GROUP_NOT_ALLOWED/)
+  assert.equal((await app.command({ ...enable, id: rule.id, schedule: { kind: 'manual' } })).status, 200)
+  assert.equal((await app.command(select)).status, 200)
+  assert.deepEqual(await client.groups(event.code), [])
+  await assert.rejects(client.send(event.code, event.eventId, 'ops_team'), /TRIGGER_DISABLED/)
+  assert.doesNotMatch(JSON.stringify(app.monitor.journal.recent), /ops_team|design_team|运维群|Operations/)
+  await app.restart()
+  assert.deepEqual(await app.client().groups(event.code), [])
+  assert.equal((await app.command({ ...enable, id: rule.id })).status, 200)
+  assert.deepEqual(await app.client().groups(event.code), ['ops_team'])
+  assert.equal((await app.client().send(event.code, event.eventId, 'ops_team')).traceId, first.traceId)
+})
 
 test('代码声明的事件在首次启动和更新后无需访问页面即可通过 SDK 触发', async (t) => {
   const rule = {
@@ -75,6 +145,12 @@ test('代码声明的事件在首次启动和更新后无需访问页面即可�
     version: '1'
   }
   const app = await fixture(t, { automations: [rule] })
+  assert.deepEqual(await app.client().groups(event.code), [])
+  await assert.rejects(app.client().send(event.code, event.eventId, 'ops'), /GROUP_NOT_ALLOWED/)
+  assert.equal(
+    (await app.command({ type: 'setGroups', id: rule.id, groups: ['ops'], expected: [] })).status,
+    400
+  )
   const first = await app.send()
   assert.equal(first.duplicate, false)
   await t.waitFor(() =>

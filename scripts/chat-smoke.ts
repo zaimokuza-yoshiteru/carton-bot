@@ -101,10 +101,17 @@ async function checkWelcome(browser: Browser) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.getByRole('switch', { name: 'Action approval' }).waitFor()
     await page.getByLabel('Filter logs').waitFor()
-    assert.ok(await page.locator('dialog .diagnostic').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    assert.ok(
+      await page
+        .locator('.settings-diagnostics .diagnostic')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth)
+    )
     await page.getByRole('button', { name: 'Sources', exact: true }).click()
     await page.locator('.source-list strong').first().waitFor()
-    assert.doesNotMatch(await page.locator('dialog .diagnostic').innerText(), /\p{Script=Han}/u)
+    assert.doesNotMatch(
+      await page.locator('.settings-diagnostics .diagnostic').innerText(),
+      /\p{Script=Han}/u
+    )
     await page.keyboard.press('Escape')
     assert.ok(await page.locator('.composer').evaluate((el) => el.scrollWidth <= el.clientWidth))
     await page.reload()
@@ -154,6 +161,7 @@ async function main() {
         await reader.goto(url)
         await reader.getByRole('button', { name: '设置', exact: true }).click()
         await reader.getByLabel('筛选日志').waitFor()
+        assert.equal(await reader.locator('#nav-collection').count(), 0)
         assert.equal(await reader.getByRole('switch', { name: '操作审批' }).count(), 0)
       }
       assert.deepEqual(assistantRequests, [])
@@ -183,6 +191,7 @@ async function main() {
     await click('关闭')
     await page.locator('.locate').click()
     await page.locator('.detail .trace-id').waitFor()
+    await click('设置')
     await click('工具管理')
     const directory = await page.locator('.matrix').innerText()
     assert.doesNotMatch(directory, /预留工具|Teams|Outlook|Kibana/)
@@ -265,10 +274,13 @@ async function main() {
       { times: 1 }
     )
     await approval.click()
-    await page.locator('dialog [role="alert"]').filter({ hasText: '审批设置保存失败' }).waitFor()
+    await page
+      .locator('.settings-diagnostics [role="alert"]')
+      .filter({ hasText: '审批设置保存失败' })
+      .waitFor()
     assert.equal(await approval.isChecked(), false)
     await click('重新读取')
-    await page.locator('dialog [role="alert"]').waitFor({ state: 'hidden' })
+    await page.locator('.settings-diagnostics [role="alert"]').waitFor({ state: 'hidden' })
     await approval.press('Space')
     await page.getByRole('switch', { name: '操作审批', checked: true }).waitFor()
     await page.keyboard.press('Escape')
@@ -352,7 +364,11 @@ async function main() {
     await page.setViewportSize({ width: 320, height: 720 })
     await click('设置')
     await page.getByRole('switch', { name: '操作审批', checked: true }).waitFor()
-    assert.ok(await page.locator('dialog .diagnostic').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    assert.ok(
+      await page
+        .locator('.settings-diagnostics .diagnostic')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth)
+    )
     await approval.click()
     await page.getByRole('switch', { name: '操作审批', checked: false }).waitFor()
     await click('关闭')

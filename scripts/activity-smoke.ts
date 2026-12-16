@@ -64,6 +64,12 @@ async function smoke() {
           name: 'workspace_check',
           eventOnly: true,
           event: { source: 'sample', code: 'CHECK_READY' },
+          collection: {
+            groups: Array.from({ length: 64 }, (_, index) => ({
+              id: 'room_' + index,
+              title: { zh: '讨论群 ' + index, en: 'Room ' + index }
+            }))
+          },
           defaultSchedule: { kind: 'event' },
           title: { en: 'Event check', zh: '事件检查' },
           description: { zh: '只读巡检。', en: 'Read-only check.' }
@@ -177,6 +183,7 @@ async function smoke() {
     await button('诊断日志').click()
     assert.match(await page.getByLabel('筛选日志').inputValue(), /^[a-f0-9-]{36}$/)
     await page.keyboard.press('Escape')
+    await button('设置').click()
     await button('用量').click()
     await page.locator('.daily-number').filter({ hasText: '1,280' }).waitFor()
     await page.getByText('12.5', { exact: true }).first().waitFor()
@@ -208,6 +215,28 @@ async function smoke() {
     await page.locator('dialog code').filter({ hasText: 'CHECK_READY' }).waitFor()
     await button('Save').click()
     await schedule.getByText('Follow code', { exact: true }).waitFor()
+    await button('Manage collection rules').click()
+    const search = page.getByLabel('Search flows, sources or groups')
+    await search.fill('room_63')
+    assert.equal(await page.locator('.collection-card').count(), 1)
+    await button('Edit groups').click()
+    const findGroup = page.getByLabel('Search group names or aliases')
+    await findGroup.fill('room_63')
+    assert.equal(await page.getByRole('checkbox').count(), 1)
+    await page.getByRole('checkbox').check()
+    await findGroup.clear()
+    assert.equal(await page.getByRole('checkbox').count(), 64)
+    await fit(320)
+    await button('Save').click()
+    await page.locator('.collection-scope li[data-allowed=true]').filter({ hasText: 'Room 63' }).waitFor()
+    await search.clear()
+    assert.equal(await page.locator('.collection-card').count(), 2)
+    await page
+      .locator('.collection-card')
+      .filter({ hasText: 'Event check' })
+      .getByRole('button', { name: 'View flow' })
+      .click()
+    await schedule.getByText('sample · CHECK_READY').waitFor()
     await page.getByRole('combobox', { name: 'Choose a flow' }).selectOption('demo_release')
     for (const width of [320, 390, 740, 1000, 1320]) await fit(width)
     await screenshot('automation-dark')

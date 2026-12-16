@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import {
   ArrowRight,
+  ListFilter,
+  SlidersHorizontal,
+  X,
   Boxes,
   ChartNoAxesColumn,
   FlaskConical,
@@ -17,7 +20,11 @@ import zh from '../locales/zh/app'
 import en from '../locales/en/app'
 
 const t = messages(zh, en)
-export type Page = 'workspace' | 'chat' | 'automation' | 'history' | 'usage' | 'tools'
+type SettingsPage = 'preferences' | 'collection' | 'usage' | 'tools'
+export type Page = 'workspace' | 'chat' | 'automation' | 'history' | SettingsPage
+export function inSettings(page: Page): page is SettingsPage {
+  return page === 'preferences' || page === 'collection' || page === 'usage' || page === 'tools'
+}
 type Props = {
   page: Page
   simulation: boolean
@@ -62,9 +69,47 @@ export function Navigation({ page, simulation, navigate }: Props) {
       {hasAssistant && link('chat', MessagesSquare)}
       {chatLanding && link('automation', Workflow)}
       {link('history', History, simulation)}
-      {monitoring && link('usage', ChartNoAxesColumn)}
-      {link('tools', Boxes)}
     </nav>
+  )
+}
+
+export function SettingsNavigation({
+  page,
+  navigate,
+  close
+}: Pick<Props, 'page' | 'navigate'> & { close: () => void }) {
+  const active = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (document.activeElement?.matches('.settings-open:focus-visible')) active.current?.focus()
+    else if (active.current?.matches(':focus-visible'))
+      document.getElementById('page-start')?.focus({ preventScroll: true })
+  }, [page])
+  function item(destination: SettingsPage, Icon: LucideIcon) {
+    const current = page === destination
+    return (
+      <button
+        id={'nav-' + destination}
+        ref={current ? active : undefined}
+        aria-current={current ? 'page' : undefined}
+        onClick={() => navigate(destination)}
+      >
+        <Icon />
+        {t(destination)}
+      </button>
+    )
+  }
+  return (
+    <div className="settings-bar">
+      <div className="settings-links" role="navigation" aria-label={t('settings')}>
+        {item('preferences', SlidersHorizontal)}
+        {chatLanding && item('collection', ListFilter)}
+        {item('tools', Boxes)}
+        {monitoring && item('usage', ChartNoAxesColumn)}
+      </div>
+      <button className="settings-close" title={t('back')} aria-label={t('close')} onClick={close}>
+        <X />
+      </button>
+    </div>
   )
 }
 

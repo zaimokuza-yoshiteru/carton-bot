@@ -8,6 +8,7 @@ import {
   petSize,
   placePet,
   preferences,
+  transferCenter,
   validDrag,
   validTime
 } from '../desktop/preferences'
@@ -329,19 +330,30 @@ test('桌宠自由落点覆盖工作区四角、顶部和中间，变更显示�
   assert.deepEqual(placePet({ ...area, x: 0, y: 0 }, { x: -1200, y: -200 }).center, { x: 62, y: 62 })
 })
 
-test('手柄最外侧与中心均能拖到对侧屏幕边缘，拖球时保持原始位移', () => {
-  const area = { x: -1440, y: -400, width: 1440, height: 900 }
-  for (const grip of [76, 90, 104]) {
-    for (const dragging of [true, false]) {
-      const left = { x: area.x + grip, y: area.y - 36 }
-      const right = { x: area.x + area.width - grip - 1, y: area.y + area.height - 20 }
-      assert.deepEqual(placePet(area, left, false, dragging, -grip).center, { x: -1378, y: -338 })
-      assert.deepEqual(placePet(area, right, false, dragging, grip).center, { x: -62, y: 438 })
-      assert.equal(placePet(area, left, false, dragging).center.x, left.x)
-      assert.equal(placePet(area, right, false, dragging).center.x, right.x)
-      const middle = { x: -700, y: 88 }
-      assert.deepEqual(placePet(area, middle, false, dragging, grip).center, middle)
-    }
+test('切换空间时按可用工作区映射桌宠落点，负坐标、贴边和不同尺寸均可往返', () => {
+  const laptop = { x: 0, y: 32, width: 1440, height: 900 }
+  const display = { x: -2560, y: -450, width: 2560, height: 1400 }
+  for (const [before, after] of [
+    [
+      { x: 62, y: 94 },
+      { x: -2498, y: -388 }
+    ],
+    [
+      { x: 720, y: 482 },
+      { x: -1280, y: 250 }
+    ],
+    [
+      { x: 391, y: 676 },
+      { x: -1889, y: 569 }
+    ],
+    [
+      { x: 1378, y: 870 },
+      { x: -62, y: 888 }
+    ]
+  ]) {
+    assert.deepEqual(transferCenter(before, laptop, display), after)
+    assert.deepEqual(transferCenter(after, display, laptop), before)
+    assert.deepEqual(placePet(display, after).center, after)
   }
 })
 
@@ -373,10 +385,7 @@ test('吸附默认关闭，仅在松手时生效。贴边状态与自动收起�
 test('桌宠位移只接受有效手势及有界整数', () => {
   assert.ok(validDrag({ phase: 'move', dx: -2000, dy: 0 }))
   assert.ok(validDrag({ phase: 'drop', dx: 12, dy: 30 }))
-  assert.ok(validDrag({ phase: 'drop', dx: 12, dy: 30, gripX: -93 }))
-  for (const gripX of [NaN, 0.2, 121, -180, '90']) {
-    assert.equal(validDrag({ phase: 'move', dx: 1, dy: 2, gripX }), false)
-  }
+  assert.equal(validDrag({ phase: 'drop', dx: 12, dy: 30, extra: 0 }), false)
   for (const dx of [NaN, Infinity, null, 1.1, 1e12, '12']) {
     assert.equal(validDrag({ phase: 'move', dx, dy: 10 }), false)
   }

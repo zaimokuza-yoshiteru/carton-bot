@@ -40,6 +40,7 @@ export function runtimeFiles() {
     'executor/store',
     'workspace/start',
     'workspace/automation',
+    'workspace/automation-groups',
     'workspace/automation-store',
     'workspace/demo-automation',
     'examples/index',

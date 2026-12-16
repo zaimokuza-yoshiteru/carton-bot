@@ -1,0 +1,295 @@
+/* Secondary pages share a single return path and their own compact navigation. */
+.app:has(.settings-bar) {
+  min-height: 0;
+  height: 100dvh;
+}
+.right .settings-open[aria-pressed='true'] {
+  color: var(--field-focus);
+  background-color: var(--field-selected);
+  border-color: transparent;
+}
+@media (min-width: 1161px) {
+  header .right .settings-open {
+    width: auto;
+    padding-inline: 12px;
+    font-size: 13px;
+    font-weight: 550;
+  }
+}
+@media (max-width: 1160px) {
+  .settings-open span {
+    display: none;
+  }
+}
+.settings-bar,
+.settings-links,
+.collection-summary span,
+.collection-scope strong,
+.collection-card [role='status'],
+.collection-scope li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.settings-bar {
+  flex: none;
+  padding: 9px clamp(14px, 3vw, 40px);
+  border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+  background: var(--surface, #fff);
+}
+.settings-links {
+  gap: 5px;
+}
+.settings-links button:focus-visible {
+  outline-offset: -2px;
+}
+.settings-bar button {
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 34px;
+  padding: 4px 13px;
+  color: var(--field-muted);
+}
+.settings-bar button[aria-current='page'] {
+  background-color: var(--field-selected);
+  color: var(--field-focus);
+  font-weight: 650;
+}
+.settings-bar .settings-close {
+  width: 34px;
+  padding: 0;
+  flex: none;
+}
+.settings-diagnostics {
+  flex: 1;
+  width: 100%;
+  max-width: 1130px;
+  padding: 16px 30px;
+  margin: 0 auto;
+  display: flex;
+  min-height: 0;
+}
+.settings-diagnostics .diagnostic {
+  min-width: 0;
+}
+.collection-page {
+  max-width: 1040px;
+}
+.collection-page .activity-heading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.collection-page .activity-heading .square {
+  flex: none;
+}
+.collection-summary {
+  margin-top: 16px;
+  padding-top: 15px;
+  border-top: 1px solid var(--border);
+  color: var(--quiet);
+  font-size: 13px;
+}
+.collection-card {
+  margin-top: 16px;
+}
+.collection-card .activity-line > div {
+  min-width: 0;
+}
+.collection-card h2 {
+  font-size: 18px;
+  margin-bottom: 3px;
+}
+.collection-card code {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.collection-state {
+  color: var(--quiet);
+  background: var(--panel-dark, #f4f3ef);
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: 18px;
+  padding: 4px 10px;
+}
+.collection-state[data-active='true'],
+.collection-card [role='status'] {
+  color: light-dark(#296849, #9ddab9);
+}
+.collection-state[data-active='true'] {
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+}
+.collection-scope {
+  margin-block: 18px 12px;
+  padding-block: 16px;
+  border-block: 1px solid var(--border);
+}
+.collection-scope strong {
+  font-size: 13px;
+}
+.collection-scope ul {
+  padding: 0;
+  margin: 12px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.collection-scope li {
+  background: var(--panel-dark, #f6f5f2);
+  padding: 6px 11px;
+  font-size: 13px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+.collection-scope li[data-allowed='true'] {
+  background: var(--field-selected);
+  color: var(--field-focus);
+}
+.collection-scope li svg,
+.collection-scope li small {
+  flex: none;
+}
+.collection-link {
+  padding: 7px 9px;
+  margin-inline-start: -9px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--field-focus);
+}
+.collection-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.collection-editor p {
+  margin-top: 4px;
+  color: var(--field-muted);
+}
+.collection-editor [role='alert'] {
+  color: var(--red);
+}
+.collection-count {
+  font-size: 13px;
+  flex-wrap: wrap;
+  color: var(--field-muted);
+}
+.collection-count button {
+  padding: 6px 9px;
+  font-weight: 500;
+  color: var(--field-focus);
+}
+.collection-options {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 52px;
+  max-height: 320px;
+  scroll-padding: 5px;
+}
+.collection-options label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 36%);
+  align-items: center;
+  gap: 10px;
+  padding: 13px;
+  cursor: pointer;
+}
+.collection-options label + label {
+  border-top: 1px solid var(--border);
+}
+.collection-options label:has(:checked) {
+  background-color: var(--field-selected);
+}
+.collection-options input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+.collection-options code {
+  font-size: 12px;
+  text-align: right;
+  color: var(--field-muted);
+}
+.collection-options p {
+  padding: 12px;
+}
+.collection-editor .activity-buttons {
+  justify-content: flex-end;
+}
+@media (hover: hover) {
+  .collection-options label:hover {
+    --hover: color-mix(in srgb, currentColor 5%, transparent);
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+@media (min-height: 620px) {
+  .modal:has(.collection-editor) {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .collection-editor > div:first-child strong {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+}
+@media (max-height: 619px) {
+  .collection-options {
+    max-height: none;
+    overflow: visible;
+  }
+}
+@media (max-width: 660px) {
+  .settings-diagnostics {
+    padding: 0 12px 10px;
+  }
+  .settings-bar {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .settings-links {
+    flex: 1;
+    gap: 2px;
+  }
+  .settings-links button {
+    padding: 4px 6px;
+    font-size: 12px;
+    flex: 1 1 auto;
+  }
+  .settings-links button svg {
+    display: none;
+  }
+  .collection-card .activity-buttons {
+    gap: 6px;
+  }
+  .collection-card .primary {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .collection-card .collection-link {
+    padding-inline: 4px;
+    margin-inline-start: -4px;
+  }
+}
+@media (max-width: 450px) {
+  .settings-links button {
+    padding-inline: 3px;
+    line-height: 1.25;
+  }
+  .settings-bar .settings-close {
+    width: 27px;
+  }
+  .modal:has(.collection-editor) {
+    padding: 18px 16px;
+  }
+  .collection-options label {
+    padding: 11px;
+    gap: 7px;
+  }
+}

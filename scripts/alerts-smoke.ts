@@ -138,6 +138,7 @@ export async function checkAlerts(desktop: ElectronApplication, page: Page, home
   await capture(pet, 'desktop-companion')
   await pet.locator('.pet-face').click()
   await pet.locator('.pet-menu').waitFor()
+  await pet.locator('.pet-menu').getByRole('button', { name: '返回工作台', exact: true }).waitFor()
   await capture(pet, 'desktop-recent')
   await pet.locator('.pet-summary').click()
   const costs = pet.locator('.pet-bubble[data-template=summary] .pet-cost')
@@ -194,11 +195,53 @@ export async function checkAlerts(desktop: ElectronApplication, page: Page, home
   await page.locator('.approval').waitFor()
   await page.locator('.alert-badge').waitFor()
   await button('工作台').click()
+  if (process.platform === 'darwin') {
+    // Keep the native subscription. Capture this pet's callback so the test can
+    // simulate a Space transition without switching the user's real desktop.
+    await desktop.evaluate(({ systemPreferences }) => {
+      const subscribe = systemPreferences.subscribeWorkspaceNotification
+      systemPreferences.subscribeWorkspaceNotification = function (name, callback) {
+        if (name === 'NSWorkspaceActiveSpaceDidChangeNotification') {
+          Reflect.set(globalThis, 'switchPetSpace', callback)
+          systemPreferences.subscribeWorkspaceNotification = subscribe
+        }
+        return subscribe.call(this, name, callback)
+      }
+    })
+  }
   const companion = desktop.waitForEvent('window', { timeout: 12000 })
   await page.locator('.pet-open').click()
   const reviewer = await companion
   reviewer.setDefaultTimeout(9000)
   await reviewer.locator('.pet-pending').waitFor()
+  if (process.platform === 'darwin') {
+    await reviewer.waitForFunction(async () => (await window.cartonDesktop!.snapshot()).pet)
+    const shift = await desktop.evaluate(({ BrowserWindow, screen }) => {
+      const pet = BrowserWindow.getAllWindows().find((win) => win.isAlwaysOnTop())!
+      const start = pet.getBounds()
+      const display = screen.getDisplayMatching(start)
+      const nearest = screen.getDisplayNearestPoint
+      const cursor = screen.getCursorScreenPoint
+      // Inset the target within the real screen, keeping the test window visible.
+      const workArea = { ...display.workArea, width: display.workArea.width - 100 }
+      const destination = { ...display, id: display.id + 1, workArea }
+      let changed = false
+      try {
+        screen.getCursorScreenPoint = () => {
+          changed = true
+          return { x: workArea.x, y: workArea.y }
+        }
+        screen.getDisplayNearestPoint = () => (changed ? destination : display)
+        Reflect.get(globalThis, 'switchPetSpace')()
+        return pet.getBounds().x - start.x
+      } finally {
+        screen.getCursorScreenPoint = cursor
+        screen.getDisplayNearestPoint = nearest
+        Reflect.deleteProperty(globalThis, 'switchPetSpace')
+      }
+    })
+    assert.equal(shift, -100, 'Pet must follow the Space change to a narrower screen')
+  }
   const session = await page.evaluate(() => sessionStorage.getItem('carton.session'))
   assert.ok(session)
   const snapshot = await reviewer.evaluate(async () => JSON.stringify(await window.cartonDesktop!.snapshot()))

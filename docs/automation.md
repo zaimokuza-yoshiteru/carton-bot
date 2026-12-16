@@ -37,6 +37,8 @@ node build/integrations/automation.example.js demo-42 --demo 54321 carton-demo-a
 | 每天           | 使用设备本地时间 `HH:MM`。更换时区后请核对下次运行时间。           |
 | 事件触发       | 只接受登记的来源和事件码。不同事件可分别等待，重复事件复用原运行。 |
 
+接收群消息时，可以为每个流程[配置采集群组](collection.md)。在「自动化」点「管理采集规则」调整范围，或从「设置 → 采集规则」查看各组对应的流程。保存群组不会启用已停用的事件触发。
+
 调度器每秒检查一次。定时触发遇到同一规则仍在运行、活动数已达 12 或迟到至少 1 分钟时会跳过，记录 `AUTOMATION_SKIPPED`。休眠期间错过的执行不会集中补跑。事件触发遇到容量不足返回 `AUTOMATION_BUSY`，采集器可稍后用原 ID 重试。
 
 ## 从采集器触发
@@ -53,7 +55,7 @@ async function receive(eventId: string) {
 
 [触发客户端](../integrations/trigger.ts)默认向本机 4397 端口发送请求。自定义端口时可传 `createTrigger(source, { port })`。服务注册事件规则时会创建 `~/.carton-bot/trigger.token`。只将读取权限授予可信的本机采集程序。所有已启用的事件规则共用该令牌，来源字段用于路由，业务身份仍需由适配器核验。日志上报凭据、触发凭据和对话授权分别生效。
 
-`POST /v1/triggers` 接受 UTF-8 JSON，使用 `Authorization: Bearer <触发令牌>`。只允许以下四个字段。
+`POST /v1/triggers` 接受 UTF-8 JSON，使用 `Authorization: Bearer <触发令牌>`。未声明 `collection` 的事件请求只允许以下四个字段。
 
 ```json
 { "type": "trigger", "source": "demo_tracker", "code": "RELEASE_READY", "eventId": "demo-42" }
@@ -64,6 +66,15 @@ async function receive(eventId: string) {
 - 接口返回 `traceId`、`duplicate`、`status`、`code`。首次响应仅表明已接收。规则启用期间重新发送同一事件可以查询状态，网络超时后依然沿用原 ID。收到 `TRIGGER_DISABLED` 时检查规则和触发方式。
 - `completed` 与 `TOOL_COMPLETED` 一起表示流程正常结束。`SHADOW_ONLY` 表示未调用工具。「渠道回执」由注册流程的最终交付核验决定。状态未知时，先查原渠道，不要用新 ID 自动重发。
 - [监控事件](events.md)只记录观察结果。发送一条成功日志或任务状态无法启动流程或改变执行器保存的结果。
+
+### 按群组筛选
+
+声明了 `collection` 的规则需要两次检查。采集器先查询允许列表，只读取对应群组。发送事件时再附带群组别名，服务端按最新选择复核。两个请求都发到 `POST /v1/triggers`，都使用触发令牌。
+
+1. 查询 `{ "type": "groups", "source": "demo_teams", "code": "MESSAGE_SEEN" }`，例如返回 `{ "groups": ["ops"] }`。空列表时跳过本轮读取。
+2. 触发 `{ "type": "trigger", "source": "demo_teams", "code": "MESSAGE_SEEN", "eventId": "sample_17", "group": "ops" }`。缺少群组或未获允许时返回 `GROUP_NOT_ALLOWED`。重试同样受当前选择限制。
+
+群组不参与防重。同一来源、事件码下，跨群消息也要使用不同的随机事件 ID。详见[采集端示例与变更规则](collection.md)。
 
 ### 定时拉取一页流转
 

@@ -187,6 +187,14 @@ export function inquiryDemos(getMonitor: () => Monitor) {
       name: teams.name,
       demo: true,
       feedback: true,
+      event: { source: 'demo_teams', code: 'MESSAGE_SEEN' },
+      defaultSchedule: { kind: 'event' },
+      collection: {
+        groups: [
+          { id: 'ops', title: { zh: '运维群', en: 'Operations' } },
+          { id: 'design', title: { zh: '设计群', en: 'Design' } }
+        ]
+      },
       title: { zh: teams.title, en: 'Teams recovery check' },
       description: {
         zh: '从聊天中的 Jira 工单查 Kibana 日志和 OpenShift 副本，约 3 秒。',

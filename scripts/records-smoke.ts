@@ -52,7 +52,7 @@ async function smoke() {
     const show = async (name: string) => {
       const overflow = await page
         .locator(
-          '.activity-page,.activity-wrap,.matrix-toolbar,.history-panel,.archive-entry,.diagnosis-sheet,.sheet-content,.daily-item,.diagnostic-body'
+          '.settings-bar,.settings-links,.activity-page,.activity-wrap,.matrix-toolbar,.history-panel,.archive-entry,.diagnosis-sheet,.sheet-content,.daily-item,.diagnostic-body'
         )
         .evaluateAll((els) =>
           els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)
@@ -72,7 +72,14 @@ async function smoke() {
       await page.locator('#page-start:focus').waitFor()
       await page.waitForFunction((current) => document.title === 'Carton Bot · ' + current, name)
     }
-    for (const name of ['AI 对话', '自动化', '用量', '工作台', '工具管理']) await visit(name)
+    assert.equal(await nav.getByRole('button').count(), 4)
+    for (const name of ['AI 对话', '自动化', '工作台']) await visit(name)
+    await button('设置').press('Enter')
+    for (const name of ['用量', '工具管理']) {
+      await button(name).press('Enter')
+      assert.equal(await page.locator('.settings-links [aria-current=page]').innerText(), name)
+      await page.locator('#page-start:focus').waitFor()
+    }
     await show('tools')
     await page.getByLabel('搜索工具矩阵').fill('demo')
     const tool = page.locator('.matrix .cell').first()
